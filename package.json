@@ -1,0 +1,16 @@
+{
+  "name": "tensor-bridge-portal",
+  "version": "1.0.0",
+  "description": "Tensor School C++ & Logical Thinking Bridge Course Portal (Prototype)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "reset": "node src/reset.js",
+    "reset:fresh": "node src/resetFresh.js",
+    "test": "node --test test/app.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.21.2"
+  }
+}
