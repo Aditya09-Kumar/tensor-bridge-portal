@@ -25,7 +25,7 @@ function loadEnvFile() {
 loadEnvFile();
 
 const { ensureStore } = require('./src/store');
-const { createSeedData } = require('./src/seed');
+const { createSeedData, createCleanSeedData } = require('./src/seed');
 const { createRateLimiter } = require('./src/rateLimit');
 const authRoutes = require('./src/routes/authRoutes');
 const courseRoutes = require('./src/routes/courseRoutes');
@@ -33,7 +33,8 @@ const studentRoutes = require('./src/routes/studentRoutes');
 const facultyRoutes = require('./src/routes/facultyRoutes');
 
 function createApp() {
-  ensureStore(createSeedData);
+  const seedFn = process.env.STORE_PATH ? createSeedData : createCleanSeedData;
+  ensureStore(seedFn);
 
   const app = express();
   app.disable('x-powered-by');

@@ -861,4 +861,35 @@ router.delete('/students/:id', (req, res) => {
   return res.json(buildCohortRows(data));
 });
 
+router.post('/students/remove-demo', (req, res) => {
+  const { cohortId } = req.body || {};
+  const { data } = mutateStore((store) => {
+    const demoIds = new Set(
+      (store.users || [])
+        .filter(
+          (u) =>
+            u.role === 'student' &&
+            typeof u.email === 'string' &&
+            u.email.toLowerCase().endsWith('@tensorschool.org')
+        )
+        .map((u) => u.id)
+    );
+    store.users = (store.users || []).filter((u) => !demoIds.has(u.id));
+    if (store.students) {
+      for (const id of demoIds) {
+        delete store.students[id];
+      }
+    }
+    if (store.sessions) {
+      for (const [token, sess] of Object.entries(store.sessions)) {
+        if (sess && demoIds.has(sess.userId)) {
+          delete store.sessions[token];
+        }
+      }
+    }
+  });
+
+  return res.json(buildCohortRows(data, cohortId || 'all'));
+});
+
 module.exports = router;

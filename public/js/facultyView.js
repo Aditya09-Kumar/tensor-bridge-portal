@@ -231,6 +231,11 @@
         <section class="card stack-md" aria-labelledby="class-table-heading">
           <div class="flex-between">
             <h2 id="class-table-heading" class="section-title">Class Roster (${visible.length} shown)</h2>
+            ${
+              students.some((s) => String(s.email || '').toLowerCase().endsWith('@tensorschool.org'))
+                ? `<button type="button" id="remove-demo-students-btn" class="btn btn-danger btn-sm">Remove All Fake/Demo Students</button>`
+                : ''
+            }
           </div>
 
           <div class="faculty-toolbar">

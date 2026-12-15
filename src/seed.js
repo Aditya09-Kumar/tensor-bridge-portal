@@ -331,8 +331,36 @@ function createSeedData() {
   };
 }
 
+function createCleanSeedData() {
+  const full = createSeedData();
+  const facultyUsers = (full.users || []).filter((u) => u.role === 'faculty');
+  const defaultCohort = {
+    id: 'cohort_default',
+    name: full.cohort.name,
+    code: 'BATCH-A',
+    currentDay: 1,
+    completedLectures: [1],
+    levelOverrides: {}
+  };
+  return {
+    cohort: {
+      name: defaultCohort.name,
+      currentDay: 1,
+      completedLectures: [1],
+      levelOverrides: {}
+    },
+    cohorts: [defaultCohort],
+    course: full.course,
+    problems: full.problems,
+    users: facultyUsers,
+    students: {},
+    sessions: {}
+  };
+}
+
 module.exports = {
   COURSE_DATA,
   INTERVIEW_CRITERIA,
-  createSeedData
+  createSeedData,
+  createCleanSeedData
 };

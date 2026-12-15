@@ -657,6 +657,22 @@
       });
     });
 
+    const removeDemoBtn = document.getElementById('remove-demo-students-btn');
+    if (removeDemoBtn) {
+      removeDemoBtn.addEventListener('click', async () => {
+        if (!window.confirm('Remove all seeded demo students (@tensorschool.org)? Real registered students will be kept.')) {
+          return;
+        }
+        try {
+          state.facultyPayload = await api.removeDemoStudents(state.facultyFilter.cohortId);
+          api.showToast('All demo students removed.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
     document.querySelectorAll('[data-remove-student]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const stuId = btn.getAttribute('data-remove-student');

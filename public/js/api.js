@@ -150,6 +150,11 @@
       request(`/api/faculty/students/${encodeURIComponent(studentId)}`, {
         method: 'DELETE'
       }),
+    removeDemoStudents: (cohortId = 'all') =>
+      request('/api/faculty/students/remove-demo', {
+        method: 'POST',
+        body: JSON.stringify({ cohortId })
+      }),
     unlockAllLectures: (cohortId = '') =>
       request('/api/faculty/lectures/unlock-all', {
         method: 'PUT',
