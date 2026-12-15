@@ -1,5 +1,5 @@
 const express = require('express');
-const { readStore, mutateStore, getOrCreateStudentRecord } = require('../store');
+const { readStore, mutateStore, getOrCreateStudentRecord, getProblemsFromStore, getStudentCohort } = require('../store');
 const { requireAuth, requireRole, requireSelfOrFaculty } = require('../auth');
 const { PROBLEMS } = require('../problems');
 const {
@@ -14,7 +14,9 @@ const {
 const router = express.Router();
 
 function buildStudentResponse(student, store, viewerRole) {
-  const progress = calculateStudentProgress(student, store.course, store.cohort);
+  const activeProblems = getProblemsFromStore(store);
+  const studentCohort = getStudentCohort(store, student);
+  const progress = calculateStudentProgress(student, store.course, studentCohort, activeProblems);
   const interviewForRole =
     viewerRole === 'faculty'
       ? student.interview
@@ -24,11 +26,12 @@ function buildStudentResponse(student, store, viewerRole) {
         };
 
   return {
-    cohort: store.cohort,
+    cohort: studentCohort,
     student: {
       id: student.id,
       name: student.name,
       email: student.email,
+      cohortId: studentCohort.id,
       problemProgress: student.problemProgress || {},
       completedOutcomeIds: student.completedOutcomeIds || [],
       programExplanations: student.programExplanations || {},
@@ -77,11 +80,12 @@ router.get('/:id/levels/:level', requireSelfOrFaculty, (req, res) => {
     totalHours: '2 hours',
     logicalSteps: []
   };
-  const progress = calculateStudentProgress(student, store.course, store.cohort);
+  const activeProblems = getProblemsFromStore(store);
+  const progress = calculateStudentProgress(student, store.course, getStudentCohort(store, student), activeProblems);
   const levelProgress = progress.levels.find((l) => l.level === lvlNum) || {
     level: lvlNum,
     done: 0,
-    total: 5,
+    total: 6,
     complete: false,
     stars: 0,
     unlocked: false,
@@ -101,7 +105,7 @@ router.get('/:id/levels/:level', requireSelfOrFaculty, (req, res) => {
     });
   }
 
-  const problems = problemsOfLevel(lvlNum).map((p) =>
+  const problems = problemsOfLevel(lvlNum, activeProblems).map((p) =>
     sanitizeProblemForClient(p, (student.problemProgress || {})[p.id], isFaculty)
   );
 
@@ -116,23 +120,23 @@ router.get('/:id/levels/:level', requireSelfOrFaculty, (req, res) => {
 });
 
 router.post('/:id/problems/:problemId/submit', requireSelfOrFaculty, (req, res) => {
-  const problem = PROBLEMS.find((p) => p.id === req.params.problemId);
-  if (!problem) {
-    return res.status(404).json({ error: 'Problem not found.' });
-  }
-
   const { answer } = req.body || {};
   if (answer === undefined || answer === null || String(answer).trim() === '') {
     return res.status(400).json({ error: 'Please enter or select an answer before checking.' });
   }
 
   const preStore = readStore();
+  const activeProblems = getProblemsFromStore(preStore);
+  const problem = activeProblems.find((p) => p.id === req.params.problemId);
+  if (!problem) {
+    return res.status(404).json({ error: 'Problem not found.' });
+  }
   const preStudent = getOrCreateStudentRecord(preStore, req.params.id, true);
   if (!preStudent) {
     return res.status(404).json({ error: 'Student record not found.' });
   }
 
-  const preProgress = calculateStudentProgress(preStudent, preStore.course, preStore.cohort);
+  const preProgress = calculateStudentProgress(preStudent, preStore.course, getStudentCohort(preStore, preStudent), activeProblems);
   const lvlState = preProgress.levels.find((l) => l.level === problem.level);
   if (req.user.role === 'student' && (!lvlState || !lvlState.unlocked)) {
     return res.status(403).json({
@@ -193,18 +197,18 @@ router.post('/:id/problems/:problemId/submit', requireSelfOrFaculty, (req, res) 
 });
 
 router.post('/:id/problems/:problemId/hint', requireSelfOrFaculty, (req, res) => {
-  const problem = PROBLEMS.find((p) => p.id === req.params.problemId);
+  const preStore = readStore();
+  const activeProblems = getProblemsFromStore(preStore);
+  const problem = activeProblems.find((p) => p.id === req.params.problemId);
   if (!problem) {
     return res.status(404).json({ error: 'Problem not found.' });
   }
-
-  const preStore = readStore();
   const preStudent = getOrCreateStudentRecord(preStore, req.params.id, true);
   if (!preStudent) {
     return res.status(404).json({ error: 'Student record not found.' });
   }
 
-  const preProgress = calculateStudentProgress(preStudent, preStore.course, preStore.cohort);
+  const preProgress = calculateStudentProgress(preStudent, preStore.course, getStudentCohort(preStore, preStudent), activeProblems);
   const lvlState = preProgress.levels.find((l) => l.level === problem.level);
   if (req.user.role === 'student' && (!lvlState || !lvlState.unlocked)) {
     return res.status(403).json({
@@ -240,16 +244,17 @@ router.post('/:id/problems/:problemId/hint', requireSelfOrFaculty, (req, res) =>
 });
 
 router.put('/:id/problems/:problemId/toggle', requireRole('faculty'), (req, res) => {
-  const problem = PROBLEMS.find((p) => p.id === req.params.problemId);
-  if (!problem) {
-    return res.status(404).json({ error: 'Problem not found.' });
-  }
   const { completed } = req.body || {};
   if (typeof completed !== 'boolean') {
     return res.status(400).json({ error: 'The completed field must be true or false.' });
   }
 
   const preStore = readStore();
+  const activeProblems = getProblemsFromStore(preStore);
+  const problem = activeProblems.find((p) => p.id === req.params.problemId);
+  if (!problem) {
+    return res.status(404).json({ error: 'Problem not found.' });
+  }
   const preStudent = getOrCreateStudentRecord(preStore, req.params.id, true);
   if (!preStudent) {
     return res.status(404).json({ error: 'Student record not found.' });
@@ -329,7 +334,7 @@ router.put('/:id/levels/:level/explanation', requireSelfOrFaculty, (req, res) =>
   if (!preStudent) {
     return res.status(404).json({ error: 'Student record not found.' });
   }
-  const preProgress = calculateStudentProgress(preStudent, preStore.course, preStore.cohort);
+  const preProgress = calculateStudentProgress(preStudent, preStore.course, getStudentCohort(preStore, preStudent));
   const lvlState = preProgress.levels.find((l) => l.level === lvlNum);
   if (req.user.role === 'student' && (!lvlState || !lvlState.unlocked)) {
     return res.status(403).json({

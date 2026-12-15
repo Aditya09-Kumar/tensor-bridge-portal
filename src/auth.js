@@ -1,10 +1,77 @@
 const crypto = require('crypto');
+const dns = require('dns').promises;
 const bcrypt = require('bcryptjs');
 const { mutateStore, readStore } = require('./store');
 
 const SESSION_COOKIE = 'ts_bridge_sid';
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const ALLOWED_FACULTY_EMAIL = 'bandaleaditya04567@gmail.com';
+const BLOCKED_EMAIL_DOMAINS = new Set([
+  'demo.local',
+  'localhost',
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'mailinator.com',
+  'tempmail.com',
+  '10minutemail.com',
+  'guerrillamail.com',
+  'yopmail.com'
+]);
+
+function isValidRealEmail(email) {
+  if (typeof email !== 'string') return false;
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 254 || trimmed.includes('..')) return false;
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(trimmed)) {
+    return false;
+  }
+  const [localPart, domain] = trimmed.split('@');
+  if (!localPart || localPart.startsWith('.') || localPart.endsWith('.')) return false;
+  if (!domain || !/\.[a-z]{2,}$/.test(domain)) return false;
+  if (
+    BLOCKED_EMAIL_DOMAINS.has(domain) ||
+    domain.endsWith('.local') ||
+    domain.endsWith('.test') ||
+    domain.endsWith('.invalid') ||
+    domain.endsWith('.localhost') ||
+    domain.endsWith('.internal')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function hasValidMxRecord(email) {
+  if (process.env.SKIP_MX_CHECK === 'true') return true;
+  if (!isValidRealEmail(email)) return false;
+  const domain = email.trim().toLowerCase().split('@')[1];
+  const withTimeout = (promise, ms = 2500) =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), ms))
+    ]);
+
+  try {
+    const resolved = await withTimeout(dns.lookup(domain), 5000);
+    if (!resolved || !resolved.address) return false;
+  } catch (_lookupErr) {
+    return false;
+  }
+
+  try {
+    const resolver = new dns.Resolver({ timeout: 1000, tries: 1 });
+    const records = await resolver.resolveMx(domain);
+    return Array.isArray(records) && records.some((r) => r && r.exchange);
+  } catch (err) {
+    // Reject only when DNS explicitly says the domain has no mail records; allow on UDP/c-ares timeout since OTP still verifies inbox ownership
+    if (err && (err.code === 'ENOTFOUND' || err.code === 'ENODATA')) {
+      return false;
+    }
+    return true;
+  }
+}
 
 function isPrimaryTeacher(user) {
   return Boolean(
@@ -106,18 +173,27 @@ function destroySession(token) {
   });
 }
 
-function setSessionCookie(res, token, expiresAt) {
+function isHttpsRequest(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = req.headers && req.headers['x-forwarded-proto'];
+  return typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https';
+}
+
+function setSessionCookie(res, token, expiresAt, req = null) {
   const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict${secureFlag}; Max-Age=${maxAge}`
   );
 }
 
-function clearSessionCookie(res) {
+function clearSessionCookie(res, req = null) {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict${secureFlag}; Max-Age=0`
   );
 }
 
@@ -165,6 +241,8 @@ module.exports = {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   ALLOWED_FACULTY_EMAIL,
+  isValidRealEmail,
+  hasValidMxRecord,
   isPrimaryTeacher,
   isAuthorizedFaculty,
   hashPassword,

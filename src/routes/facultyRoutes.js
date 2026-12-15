@@ -1,6 +1,7 @@
 const express = require('express');
-const { readStore, mutateStore, getOrCreateStudentRecord } = require('../store');
-const { requireAuth, requireRole, hashPassword, isPrimaryTeacher } = require('../auth');
+const { readStore, mutateStore, getOrCreateStudentRecord, getProblemsFromStore, getCohortsFromStore, getStudentCohort } = require('../store');
+const { sendRegistrationEmail } = require('../mailer');
+const { requireAuth, requireRole, hashPassword, isPrimaryTeacher, isValidRealEmail, hasValidMxRecord } = require('../auth');
 const { calculateStudentProgress, formatTimestamp } = require('../progress');
 const { INTERVIEW_CRITERIA } = require('../seed');
 
@@ -22,25 +23,75 @@ function escapeCsvCell(val) {
   return str;
 }
 
-function buildCohortRows(store) {
+function ensureCohortsArray(store) {
+  if (!Array.isArray(store.cohorts) || store.cohorts.length === 0) {
+    store.cohorts = JSON.parse(JSON.stringify(getCohortsFromStore(store)));
+  }
+  return store.cohorts;
+}
+
+function findCohortInStore(store, cohortId) {
+  const cohorts = ensureCohortsArray(store);
+  if (cohortId && cohortId !== 'all') {
+    const found = cohorts.find((c) => c.id === cohortId);
+    if (found) return found;
+  }
+  return cohorts[0];
+}
+
+function syncLegacyCohortMirror(store) {
+  const cohorts = ensureCohortsArray(store);
+  if (cohorts[0]) {
+    store.cohort = {
+      name: cohorts[0].name,
+      currentDay: cohorts[0].currentDay,
+      completedLectures: [...(cohorts[0].completedLectures || [])],
+      levelOverrides: { ...(cohorts[0].levelOverrides || {}) }
+    };
+  }
+}
+
+function buildCohortRows(store, filterCohortId = '') {
   for (const user of store.users || []) {
     if (user.role === 'student') {
       getOrCreateStudentRecord(store, user.id, false);
     }
   }
-  const list = Object.values(store.students || {}).map((stu) => {
-    const progress = calculateStudentProgress(stu, store.course, store.cohort);
+  const cohorts = getCohortsFromStore(store);
+  const activeProblems = getProblemsFromStore(store);
+  const levelsMeta = (store.course && Array.isArray(store.course.levels)) ? store.course.levels : [];
+  const levelTotals = new Map();
+  for (const l of levelsMeta) {
+    const countForLvl = activeProblems.filter((p) => p.level === l.level).length || 6;
+    levelTotals.set(l.level, { level: l.level, title: l.title, completedStudents: 0, totalSolved: 0, totalPerLevel: countForLvl });
+  }
+
+  const countsByCohort = new Map();
+  for (const c of cohorts) countsByCohort.set(c.id, 0);
+
+  const allRows = Object.values(store.students || {}).map((stu) => {
+    const stuCohort = getStudentCohort(store, stu);
+    countsByCohort.set(stuCohort.id, (countsByCohort.get(stuCohort.id) || 0) + 1);
+    const progress = calculateStudentProgress(stu, store.course, stuCohort, activeProblems);
     return {
       id: stu.id,
       name: stu.name,
       email: stu.email,
+      cohortId: stuCohort.id,
+      cohortName: stuCohort.name,
+      cohortCode: stuCohort.code || '',
+      levelsForAnalytics: progress.levels || [],
       progressPct: progress.progressPct,
       solvedProblems: progress.solvedProblems,
       totalProblems: progress.totalProblems,
+      outcomesCompleted: progress.outcomesCompleted,
+      totalOutcomes: progress.totalOutcomes,
       completedLevelsCount: progress.completedLevelsCount,
       xp: progress.xp,
       stars: progress.stars,
+      maxStars: progress.maxStars,
       badgesCount: progress.badges.length,
+      streak: progress.streak,
       tasksDoneThisWeek: progress.tasksDoneThisWeek,
       attendancePct: progress.attendancePct,
       attendancePresent: progress.attendancePresent,
@@ -53,6 +104,22 @@ function buildCohortRows(store) {
     };
   });
 
+  const normalizedFilter = filterCohortId && filterCohortId !== 'all' ? filterCohortId : 'all';
+  const list = (normalizedFilter === 'all'
+    ? allRows
+    : allRows.filter((r) => r.cohortId === normalizedFilter)
+  ).map((row) => {
+    for (const lvl of row.levelsForAnalytics) {
+      const entry = levelTotals.get(lvl.level);
+      if (entry) {
+        entry.totalSolved += lvl.done || 0;
+        if (lvl.complete) entry.completedStudents += 1;
+      }
+    }
+    const { levelsForAnalytics: _ignored, ...cleanRow } = row;
+    return cleanRow;
+  });
+
   const totalStudents = list.length;
   const avgProgress = totalStudents
     ? Math.round(list.reduce((s, r) => s + r.progressPct, 0) / totalStudents)
@@ -60,15 +127,41 @@ function buildCohortRows(store) {
   const avgAttendance = totalStudents
     ? Math.round(list.reduce((s, r) => s + r.attendancePct, 0) / totalStudents)
     : 0;
+  const avgXp = totalStudents
+    ? Math.round(list.reduce((s, r) => s + r.xp, 0) / totalStudents)
+    : 0;
+  const avgStars = totalStudents
+    ? Number((list.reduce((s, r) => s + r.stars, 0) / totalStudents).toFixed(1))
+    : 0;
+  const totalProblemsSolved = list.reduce((s, r) => s + r.solvedProblems, 0);
   const needingSupport = list.filter((r) => r.status !== 'On track').length;
+  const levelStats = Array.from(levelTotals.values()).map((entry) => ({
+    level: entry.level,
+    title: entry.title,
+    completedStudents: entry.completedStudents,
+    avgSolved: totalStudents ? Number((entry.totalSolved / totalStudents).toFixed(1)) : 0,
+    totalPerLevel: entry.totalPerLevel
+  }));
+
+  const selectedCohortObj =
+    (normalizedFilter !== 'all' && cohorts.find((c) => c.id === normalizedFilter)) || cohorts[0] || store.cohort;
 
   return {
-    cohort: store.cohort,
+    cohort: selectedCohortObj,
+    selectedCohortId: normalizedFilter,
+    cohorts: cohorts.map((c) => ({
+      ...c,
+      studentCount: countsByCohort.get(c.id) || 0
+    })),
     summary: {
       totalStudents,
       avgProgress,
       avgAttendance,
-      needingSupport
+      avgXp,
+      avgStars,
+      totalProblemsSolved,
+      needingSupport,
+      levelStats
     },
     students: list
   };
@@ -78,7 +171,8 @@ router.use(requireAuth, requireRole('faculty'));
 
 router.get('/students', (req, res) => {
   const store = readStore();
-  const payload = buildCohortRows(store);
+  const cohortFilter = typeof req.query.cohortId === 'string' ? req.query.cohortId.trim() : '';
+  const payload = buildCohortRows(store, cohortFilter);
 
   const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
   const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
@@ -95,17 +189,21 @@ router.get('/students', (req, res) => {
 
   return res.json({
     cohort: payload.cohort,
+    selectedCohortId: payload.selectedCohortId,
+    cohorts: payload.cohorts,
     summary: payload.summary,
     students: filtered
   });
 });
 
-router.get('/students/export.csv', (_req, res) => {
+router.get('/students/export.csv', (req, res) => {
   const store = readStore();
-  const payload = buildCohortRows(store);
+  const cohortFilter = typeof req.query.cohortId === 'string' ? req.query.cohortId.trim() : '';
+  const payload = buildCohortRows(store, cohortFilter);
   const header = [
     'Name',
     'Email',
+    'Cohort',
     'Levels Complete',
     'Problems Solved',
     'XP',
@@ -126,6 +224,7 @@ router.get('/students/export.csv', (_req, res) => {
       [
         s.name,
         s.email,
+        s.cohortName || '',
         `${s.completedLevelsCount}/10`,
         `${s.solvedProblems}/${s.totalProblems}`,
         s.xp,
@@ -194,7 +293,7 @@ router.put('/attendance', (req, res) => {
 });
 
 router.put('/lectures', (req, res) => {
-  const { level, lectureCompleted, override } = req.body || {};
+  const { level, lectureCompleted, override, cohortId } = req.body || {};
   const lvlNum = Number(level);
   if (!Number.isInteger(lvlNum) || lvlNum < 1 || lvlNum > 10) {
     return res.status(400).json({ error: 'Level must be an integer from 1 to 10.' });
@@ -207,37 +306,42 @@ router.put('/lectures', (req, res) => {
   }
 
   const { data } = mutateStore((store) => {
-    if (!store.cohort.completedLectures) store.cohort.completedLectures = [];
-    const set = new Set(store.cohort.completedLectures);
+    const targetCohort = findCohortInStore(store, cohortId);
+    if (!targetCohort.completedLectures) targetCohort.completedLectures = [];
+    const set = new Set(targetCohort.completedLectures);
     if (lectureCompleted === true) set.add(lvlNum);
     else if (lectureCompleted === false) set.delete(lvlNum);
-    store.cohort.completedLectures = Array.from(set).sort((a, b) => a - b);
+    targetCohort.completedLectures = Array.from(set).sort((a, b) => a - b);
 
-    if (store.cohort.completedLectures.length > 0) {
-      store.cohort.currentDay = Math.max(...store.cohort.completedLectures);
+    if (targetCohort.completedLectures.length > 0) {
+      targetCohort.currentDay = Math.max(...targetCohort.completedLectures);
     }
 
-    if (!store.cohort.levelOverrides) store.cohort.levelOverrides = {};
+    if (!targetCohort.levelOverrides) targetCohort.levelOverrides = {};
     if (override === 'auto') {
-      delete store.cohort.levelOverrides[String(lvlNum)];
+      delete targetCohort.levelOverrides[String(lvlNum)];
     } else if (override) {
-      store.cohort.levelOverrides[String(lvlNum)] = override;
+      targetCohort.levelOverrides[String(lvlNum)] = override;
     }
+    syncLegacyCohortMirror(store);
   });
 
-  return res.json(buildCohortRows(data));
+  return res.json(buildCohortRows(data, cohortId));
 });
 
-router.put('/lectures/unlock-all', (_req, res) => {
+router.put('/lectures/unlock-all', (req, res) => {
+  const { cohortId } = req.body || {};
   const { data } = mutateStore((store) => {
-    store.cohort.completedLectures = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    store.cohort.currentDay = 10;
-    store.cohort.levelOverrides = {};
+    const targetCohort = findCohortInStore(store, cohortId);
+    targetCohort.completedLectures = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    targetCohort.currentDay = 10;
+    targetCohort.levelOverrides = {};
     for (let lvl = 1; lvl <= 10; lvl += 1) {
-      store.cohort.levelOverrides[String(lvl)] = 'open';
+      targetCohort.levelOverrides[String(lvl)] = 'open';
     }
+    syncLegacyCohortMirror(store);
   });
-  return res.json(buildCohortRows(data));
+  return res.json(buildCohortRows(data, cohortId));
 });
 
 router.post('/students/:id/comments', (req, res) => {
@@ -331,18 +435,103 @@ router.put('/students/:id/interview', (req, res) => {
 });
 
 router.put('/cohort', (req, res) => {
-  const { currentDay } = req.body || {};
+  const { currentDay, cohortId } = req.body || {};
   const dayNum = Number(currentDay);
   if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > 10) {
     return res.status(400).json({ error: 'Cohort active day/lecture must be between 1 and 10.' });
   }
 
   const { data } = mutateStore((store) => {
-    store.cohort.currentDay = dayNum;
-    store.cohort.completedLectures = Array.from({ length: dayNum }, (_, i) => i + 1);
+    const targetCohort = findCohortInStore(store, cohortId);
+    targetCohort.currentDay = dayNum;
+    targetCohort.completedLectures = Array.from({ length: dayNum }, (_, i) => i + 1);
+    syncLegacyCohortMirror(store);
   });
 
-  return res.json(buildCohortRows(data));
+  return res.json(buildCohortRows(data, cohortId));
+});
+
+router.post('/cohorts', (req, res) => {
+  const { name, code } = req.body || {};
+  if (typeof name !== 'string' || name.trim().length < 2) {
+    return res.status(400).json({ error: 'Cohort name must be at least 2 characters.' });
+  }
+  const cleanName = name.trim().slice(0, 80);
+  const cleanCode =
+    typeof code === 'string' && code.trim()
+      ? code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24)
+      : cleanName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'BATCH';
+
+  const preStore = readStore();
+  const existingCohorts = getCohortsFromStore(preStore);
+  if (existingCohorts.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
+    return res.status(409).json({ error: 'A cohort with this name already exists.' });
+  }
+
+  const newCohort = {
+    id: `cohort_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    name: cleanName,
+    code: cleanCode,
+    currentDay: 1,
+    completedLectures: [1],
+    levelOverrides: {}
+  };
+
+  const { data } = mutateStore((store) => {
+    const cohorts = ensureCohortsArray(store);
+    cohorts.push(newCohort);
+    syncLegacyCohortMirror(store);
+  });
+
+  return res.status(201).json(buildCohortRows(data, newCohort.id));
+});
+
+router.delete('/cohorts/:cohortId', (req, res) => {
+  const targetId = req.params.cohortId;
+  const preStore = readStore();
+  const cohorts = getCohortsFromStore(preStore);
+  if (cohorts.length <= 1) {
+    return res.status(400).json({ error: 'At least one cohort must remain active.' });
+  }
+  if (!cohorts.some((c) => c.id === targetId)) {
+    return res.status(404).json({ error: 'Cohort not found.' });
+  }
+  const hasStudents = Object.values(preStore.students || {}).some(
+    (stu) => getStudentCohort(preStore, stu).id === targetId
+  );
+  if (hasStudents) {
+    return res.status(400).json({ error: 'Move or remove all students in this cohort before deleting it.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    const arr = ensureCohortsArray(store);
+    store.cohorts = arr.filter((c) => c.id !== targetId);
+    syncLegacyCohortMirror(store);
+  });
+
+  return res.json(buildCohortRows(data, 'all'));
+});
+
+router.put('/students/:id/cohort', (req, res) => {
+  const { cohortId } = req.body || {};
+  const preStore = readStore();
+  const cohorts = getCohortsFromStore(preStore);
+  if (!cohorts.some((c) => c.id === cohortId)) {
+    return res.status(400).json({ error: 'Target cohort not found.' });
+  }
+  if (!preStore.students || !preStore.students[req.params.id]) {
+    return res.status(404).json({ error: 'Student not found.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    if (store.students && store.students[req.params.id]) {
+      store.students[req.params.id].cohortId = cohortId;
+    }
+    const u = (store.users || []).find((x) => x.id === req.params.id);
+    if (u) u.cohortId = cohortId;
+  });
+
+  return res.json(buildCohortRows(data, cohortId));
 });
 
 function listTeachersFromStore(store) {
@@ -364,7 +553,7 @@ router.get('/teachers', (req, res) => {
   return res.json({ teachers: listTeachersFromStore(store) });
 });
 
-router.post('/teachers', (req, res) => {
+router.post('/teachers', async (req, res) => {
   if (!isPrimaryTeacher(req.user)) {
     return res.status(403).json({ error: 'Only the primary teacher can register other teachers.' });
   }
@@ -372,8 +561,16 @@ router.post('/teachers', (req, res) => {
   if (typeof name !== 'string' || name.trim().length < 2) {
     return res.status(400).json({ error: 'Teacher name must be at least 2 characters.' });
   }
-  if (typeof email !== 'string' || !email.trim() || !email.includes('@')) {
-    return res.status(400).json({ error: 'Please enter a valid teacher email address.' });
+  if (!isValidRealEmail(email)) {
+    return res.status(400).json({
+      error: 'Please enter a valid real teacher email address (e.g. name@gmail.com or name@university.edu).'
+    });
+  }
+  const hasMx = await hasValidMxRecord(email);
+  if (!hasMx) {
+    return res.status(400).json({
+      error: 'Teacher email domain has no valid mail server. Please use a real email address.'
+    });
   }
   if (typeof password !== 'string' || password.length < 8) {
     return res.status(400).json({ error: 'Teacher password must be at least 8 characters.' });
@@ -395,12 +592,21 @@ router.post('/teachers', (req, res) => {
     email: normalizedEmail,
     role: 'faculty',
     approvedTeacher: true,
+    emailVerified: true,
     passwordHash: hashPassword(password)
   };
 
   const { data } = mutateStore((store) => {
     if (!Array.isArray(store.users)) store.users = [];
     store.users.push(newTeacher);
+  });
+
+  sendRegistrationEmail({
+    to: newTeacher.email,
+    name: newTeacher.name,
+    role: 'faculty'
+  }).catch((err) => {
+    console.error('Teacher welcome email failed:', err && err.message ? err.message : err);
   });
 
   return res.status(201).json({
@@ -441,6 +647,218 @@ router.delete('/teachers/:teacherId', (req, res) => {
   });
 
   return res.json({ teachers: listTeachersFromStore(data) });
+});
+
+const VALID_DIFFICULTIES = ['Easy', 'Medium', 'Difficult'];
+const VALID_TYPES = ['mc', 'fill', 'fix', 'predict', 'write'];
+
+function sanitizeCurriculumProblemInput(body, isNew = false) {
+  const { level, difficulty, type, prompt, code, choices, answer, accepted, output, must, hint, explanation } = body || {};
+  const lvlNum = Number(level);
+  if (isNew && (!Number.isInteger(lvlNum) || lvlNum < 1 || lvlNum > 10)) {
+    return { error: 'Level must be an integer from 1 to 10.' };
+  }
+  if (!VALID_DIFFICULTIES.includes(difficulty)) {
+    return { error: 'Difficulty must be Easy, Medium, or Difficult.' };
+  }
+  if (!VALID_TYPES.includes(type)) {
+    return { error: 'Question type must be mc, fill, fix, predict, or write.' };
+  }
+  if (typeof prompt !== 'string' || prompt.trim().length < 5) {
+    return { error: 'Question prompt must be at least 5 characters.' };
+  }
+
+  const clean = {
+    difficulty,
+    type,
+    prompt: prompt.trim(),
+    code: typeof code === 'string' && code.trim() ? code : undefined,
+    hint: typeof hint === 'string' ? hint.trim() : '',
+    explanation: typeof explanation === 'string' ? explanation.trim() : ''
+  };
+  if (isNew) clean.level = lvlNum;
+
+  if (type === 'mc') {
+    const list = Array.isArray(choices) ? choices.map((c) => String(c).trim()).filter(Boolean) : [];
+    if (list.length < 2) {
+      return { error: 'Multiple choice questions need at least 2 options.' };
+    }
+    const ansIdx = Number(answer);
+    if (!Number.isInteger(ansIdx) || ansIdx < 0 || ansIdx >= list.length) {
+      return { error: `Correct option index must be between 0 and ${list.length - 1}.` };
+    }
+    clean.choices = list;
+    clean.answer = ansIdx;
+  } else if (type === 'fill' || type === 'fix') {
+    const accList = Array.isArray(accepted) ? accepted.map((a) => String(a).trim()).filter(Boolean) : [];
+    if (accList.length === 0) {
+      return { error: 'Provide at least one accepted answer.' };
+    }
+    clean.accepted = accList;
+  } else if (type === 'predict') {
+    if (typeof output !== 'string' || !output.trim()) {
+      return { error: 'Provide the expected output for Output Prediction questions.' };
+    }
+    clean.output = output.replace(/\r\n/g, '\n').trim();
+  } else if (type === 'write') {
+    const mustList = Array.isArray(must) ? must.map((m) => String(m).trim()).filter(Boolean) : [];
+    if (mustList.length === 0) {
+      return { error: 'Provide at least one required C++ pattern/keyword for Write Code questions.' };
+    }
+    clean.must = mustList;
+  }
+
+  return { data: clean };
+}
+
+router.get('/curriculum', (_req, res) => {
+  const store = readStore();
+  return res.json({
+    levels: (store.course && store.course.levels) || [],
+    problems: getProblemsFromStore(store)
+  });
+});
+
+router.put('/levels/:level', (req, res) => {
+  const lvlNum = Number(req.params.level);
+  if (!Number.isInteger(lvlNum) || lvlNum < 1 || lvlNum > 10) {
+    return res.status(400).json({ error: 'Level must be an integer from 1 to 10.' });
+  }
+  const { title, summary } = req.body || {};
+  if (typeof title !== 'string' || title.trim().length < 3) {
+    return res.status(400).json({ error: 'Level title must be at least 3 characters.' });
+  }
+  if (typeof summary !== 'string' || summary.trim().length < 5) {
+    return res.status(400).json({ error: 'Level summary must be at least 5 characters.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    const lvlObj = (store.course && store.course.levels || []).find((l) => l.level === lvlNum);
+    if (lvlObj) {
+      lvlObj.title = title.trim();
+      lvlObj.summary = summary.trim();
+    }
+  });
+
+  return res.json({
+    levels: (data.course && data.course.levels) || [],
+    problems: getProblemsFromStore(data)
+  });
+});
+
+router.post('/problems', (req, res) => {
+  const parsed = sanitizeCurriculumProblemInput(req.body, true);
+  if (parsed.error) {
+    return res.status(400).json({ error: parsed.error });
+  }
+
+  const { data } = mutateStore((store) => {
+    if (!Array.isArray(store.problems) || store.problems.length === 0) {
+      store.problems = JSON.parse(JSON.stringify(getProblemsFromStore(store)));
+    }
+    const existingForLevel = store.problems.filter((p) => p.level === parsed.data.level);
+    const nextNumber = existingForLevel.length + 1;
+    const newId = `l${parsed.data.level}_p${Date.now()}`;
+    store.problems.push({
+      id: newId,
+      number: nextNumber,
+      ...parsed.data
+    });
+  });
+
+  return res.status(201).json({
+    levels: (data.course && data.course.levels) || [],
+    problems: getProblemsFromStore(data)
+  });
+});
+
+router.put('/problems/:problemId', (req, res) => {
+  const parsed = sanitizeCurriculumProblemInput(req.body, false);
+  if (parsed.error) {
+    return res.status(400).json({ error: parsed.error });
+  }
+
+  const preStore = readStore();
+  const activeProblems = getProblemsFromStore(preStore);
+  if (!activeProblems.some((p) => p.id === req.params.problemId)) {
+    return res.status(404).json({ error: 'Question not found.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    if (!Array.isArray(store.problems) || store.problems.length === 0) {
+      store.problems = JSON.parse(JSON.stringify(getProblemsFromStore(store)));
+    }
+    const idx = store.problems.findIndex((p) => p.id === req.params.problemId);
+    if (idx !== -1) {
+      const prev = store.problems[idx];
+      store.problems[idx] = {
+        id: prev.id,
+        level: prev.level,
+        number: prev.number,
+        ...(prev.practicalExerciseId ? { practicalExerciseId: prev.practicalExerciseId } : {}),
+        ...parsed.data
+      };
+    }
+  });
+
+  return res.json({
+    levels: (data.course && data.course.levels) || [],
+    problems: getProblemsFromStore(data)
+  });
+});
+
+router.delete('/problems/:problemId', (req, res) => {
+  const preStore = readStore();
+  const activeProblems = getProblemsFromStore(preStore);
+  const target = activeProblems.find((p) => p.id === req.params.problemId);
+  if (!target) {
+    return res.status(404).json({ error: 'Question not found.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    if (!Array.isArray(store.problems) || store.problems.length === 0) {
+      store.problems = JSON.parse(JSON.stringify(getProblemsFromStore(store)));
+    }
+    store.problems = store.problems.filter((p) => p.id !== req.params.problemId);
+    let num = 1;
+    for (const p of store.problems) {
+      if (p.level === target.level) {
+        p.number = num;
+        num += 1;
+      }
+    }
+  });
+
+  return res.json({
+    levels: (data.course && data.course.levels) || [],
+    problems: getProblemsFromStore(data)
+  });
+});
+
+router.delete('/students/:id', (req, res) => {
+  const studentId = req.params.id;
+  const preStore = readStore();
+  const targetUser = (preStore.users || []).find((u) => u.id === studentId && u.role === 'student');
+  const targetRecord = preStore.students && preStore.students[studentId];
+  if (!targetUser && !targetRecord) {
+    return res.status(404).json({ error: 'Student not found.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    store.users = (store.users || []).filter((u) => !(u.id === studentId && u.role === 'student'));
+    if (store.students && store.students[studentId]) {
+      delete store.students[studentId];
+    }
+    if (store.sessions) {
+      for (const [token, sess] of Object.entries(store.sessions)) {
+        if (sess && sess.userId === studentId) {
+          delete store.sessions[token];
+        }
+      }
+    }
+  });
+
+  return res.json(buildCohortRows(data));
 });
 
 module.exports = router;

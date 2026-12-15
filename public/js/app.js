@@ -13,9 +13,14 @@
     facultyStudentDetail: null,
     facultyLevelProblems: {},
     teachersList: [],
+    curriculumPayload: null,
+    curriculumLevel: 1,
+    editingProblemId: null,
     pendingLevelRedirect: null,
+    pendingVerifyEmail: '',
     loginError: '',
     facultyFilter: {
+      cohortId: 'all',
       search: '',
       statusFilter: '',
       sortKey: 'name',
@@ -85,6 +90,8 @@
         state.facultyStudentDetail = null;
         state.facultyLevelProblems = {};
         state.teachersList = [];
+        state.curriculumPayload = null;
+        state.editingProblemId = null;
         state.pendingLevelRedirect = null;
         navigate('#/');
       });
@@ -136,6 +143,12 @@
             navigate('#/student');
           }
         } catch (err) {
+          if (err.requiresVerification && err.email) {
+            state.pendingVerifyEmail = err.email;
+            state.loginError = err.message;
+            navigate('#/verify-email');
+            return;
+          }
           state.loginError = err.message;
           renderRoute();
         }
@@ -149,8 +162,17 @@
         const name = document.getElementById('register-name').value;
         const email = document.getElementById('register-email').value;
         const password = document.getElementById('register-password').value;
+        const cohortEl = document.getElementById('register-cohort');
+        const cohortId = cohortEl ? cohortEl.value : undefined;
         try {
-          const res = await api.register(name, email, password);
+          const res = await api.register(name, email, password, cohortId);
+          if (res.requiresVerification) {
+            state.pendingVerifyEmail = res.email || email;
+            state.loginError = '';
+            api.showToast(res.message || 'Verification code sent to your email.');
+            navigate('#/verify-email');
+            return;
+          }
           state.user = res.user;
           state.loginError = '';
           const targetLvl = state.pendingLevelRedirect;
@@ -160,6 +182,41 @@
         } catch (err) {
           state.loginError = err.message;
           renderRoute();
+        }
+      });
+    }
+
+    const verifyForm = document.getElementById('verify-otp-form');
+    if (verifyForm) {
+      verifyForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('otp-email').value;
+        const code = document.getElementById('otp-code').value;
+        try {
+          const res = await api.verifyOtp(email, code);
+          state.user = res.user;
+          state.pendingVerifyEmail = '';
+          state.loginError = '';
+          const targetLvl = state.pendingLevelRedirect;
+          state.pendingLevelRedirect = null;
+          api.showToast(`Email verified! Welcome, ${res.user.name}!`);
+          navigate(targetLvl ? `#/student/level/${targetLvl}` : '#/student');
+        } catch (err) {
+          state.loginError = err.message;
+          renderRoute();
+        }
+      });
+    }
+
+    const resendBtn = document.getElementById('resend-otp-btn');
+    if (resendBtn) {
+      resendBtn.addEventListener('click', async () => {
+        const email = document.getElementById('otp-email')?.value || state.pendingVerifyEmail;
+        try {
+          const res = await api.resendOtp(email);
+          api.showToast(res.message || 'Verification code resent.');
+        } catch (err) {
+          api.showToast(err.message, true);
         }
       });
     }
@@ -409,11 +466,81 @@
       });
     }
 
+    const activeCohortIdForMutation = () => {
+      const sel = state.facultyFilter.cohortId;
+      if (sel && sel !== 'all') return sel;
+      const cohorts = (state.facultyPayload && state.facultyPayload.cohorts) || [];
+      return (cohorts[0] && cohorts[0].id) || 'cohort_default';
+    };
+
+    const cohortSelect = document.getElementById('faculty-cohort-select');
+    if (cohortSelect) {
+      cohortSelect.addEventListener('change', async () => {
+        state.facultyFilter.cohortId = cohortSelect.value;
+        try {
+          state.facultyPayload = await api.getFacultyStudents(state.facultyFilter.cohortId);
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
+    const createCohortForm = document.getElementById('create-cohort-form');
+    if (createCohortForm) {
+      createCohortForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('new-cohort-name').value;
+        const code = document.getElementById('new-cohort-code').value;
+        try {
+          state.facultyPayload = await api.createCohort(name, code);
+          state.facultyFilter.cohortId = state.facultyPayload.selectedCohortId || 'all';
+          state.coursePayload = await api.getCourse();
+          api.showToast(`Created cohort "${name.trim()}".`);
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
+    const delCohortBtn = document.getElementById('delete-cohort-btn');
+    if (delCohortBtn) {
+      delCohortBtn.addEventListener('click', async () => {
+        const cid = delCohortBtn.getAttribute('data-cohort-id');
+        if (!window.confirm('Delete this empty cohort?')) return;
+        try {
+          state.facultyPayload = await api.deleteCohort(cid);
+          state.facultyFilter.cohortId = 'all';
+          state.coursePayload = await api.getCourse();
+          api.showToast('Cohort deleted.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-move-student-cohort]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const stuId = sel.getAttribute('data-move-student-cohort');
+        const targetCohortId = sel.value;
+        try {
+          await api.moveStudentCohort(stuId, targetCohortId);
+          state.facultyPayload = await api.getFacultyStudents(state.facultyFilter.cohortId);
+          api.showToast('Student moved to selected cohort.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    });
+
     const unlockAllFacBtn = document.getElementById('unlock-all-lectures-btn');
     if (unlockAllFacBtn) {
       unlockAllFacBtn.addEventListener('click', async () => {
         try {
-          state.facultyPayload = await api.unlockAllLectures();
+          state.facultyPayload = await api.unlockAllLectures(activeCohortIdForMutation());
           state.coursePayload = await api.getCourse();
           api.showToast('All 10 levels unlocked for the cohort.');
           renderRoute(false);
@@ -429,7 +556,8 @@
         const currentlyDelivered = btn.getAttribute('data-lecture-state') === 'true';
         try {
           state.facultyPayload = await api.updateLectureUnlock(lvl, {
-            lectureCompleted: !currentlyDelivered
+            lectureCompleted: !currentlyDelivered,
+            cohortId: activeCohortIdForMutation()
           });
           state.coursePayload = await api.getCourse();
           api.showToast(`Level ${lvl} lecture status updated.`);
@@ -444,7 +572,10 @@
       sel.addEventListener('change', async () => {
         const lvl = Number(sel.getAttribute('data-level-override'));
         try {
-          state.facultyPayload = await api.updateLectureUnlock(lvl, { override: sel.value });
+          state.facultyPayload = await api.updateLectureUnlock(lvl, {
+            override: sel.value,
+            cohortId: activeCohortIdForMutation()
+          });
           state.coursePayload = await api.getCourse();
           api.showToast(`Level ${lvl} unlock mode updated.`);
           renderRoute(false);
@@ -495,6 +626,23 @@
           const res = await api.removeTeacher(teacherId);
           state.teachersList = res.teachers || [];
           api.showToast('Teacher access removed.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-remove-student]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const stuId = btn.getAttribute('data-remove-student');
+        const stuName = btn.getAttribute('data-student-name') || 'this student';
+        if (!window.confirm(`Remove ${stuName} and all their progress records? This cannot be undone.`)) {
+          return;
+        }
+        try {
+          state.facultyPayload = await api.removeStudent(stuId);
+          api.showToast(`Removed ${stuName}.`);
           renderRoute(false);
         } catch (err) {
           api.showToast(err.message, true);
@@ -586,6 +734,118 @@
     }
   }
 
+  function bindFacultyCurriculumEvents() {
+    document.querySelectorAll('[data-curr-level]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.curriculumLevel = Number(btn.getAttribute('data-curr-level'));
+        state.editingProblemId = null;
+        renderRoute(false);
+      });
+    });
+
+    const lvlForm = document.getElementById('edit-level-form');
+    if (lvlForm) {
+      lvlForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const lvl = Number(lvlForm.getAttribute('data-level'));
+        const title = document.getElementById('level-title-input').value;
+        const summary = document.getElementById('level-summary-input').value;
+        try {
+          state.curriculumPayload = await api.updateLevelDetails(lvl, { title, summary });
+          state.coursePayload = await api.getCourse();
+          api.showToast(`Level ${lvl} syllabus saved.`);
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-edit-curr-problem]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.editingProblemId = btn.getAttribute('data-edit-curr-problem');
+        renderRoute(false);
+        document.getElementById('problem-editor-heading')?.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+
+    const cancelEditBtn = document.getElementById('cancel-edit-problem-btn');
+    if (cancelEditBtn) {
+      cancelEditBtn.addEventListener('click', () => {
+        state.editingProblemId = null;
+        renderRoute(false);
+      });
+    }
+
+    document.querySelectorAll('[data-delete-curr-problem]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.getAttribute('data-delete-curr-problem');
+        try {
+          state.curriculumPayload = await api.deleteProblem(pid);
+          if (state.editingProblemId === pid) state.editingProblemId = null;
+          state.facultyPayload = null;
+          api.showToast('Question deleted.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    });
+
+    const typeSel = document.getElementById('curr-prob-type');
+    if (typeSel) {
+      typeSel.addEventListener('change', () => {
+        const t = typeSel.value;
+        document.getElementById('curr-type-mc').style.display = t === 'mc' ? 'flex' : 'none';
+        document.getElementById('curr-type-accepted').style.display = t === 'fill' || t === 'fix' ? 'flex' : 'none';
+        document.getElementById('curr-type-predict').style.display = t === 'predict' ? 'flex' : 'none';
+        document.getElementById('curr-type-write').style.display = t === 'write' ? 'flex' : 'none';
+      });
+    }
+
+    const probForm = document.getElementById('curriculum-problem-form');
+    if (probForm) {
+      probForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const level = Number(probForm.getAttribute('data-level'));
+        const editingId = probForm.getAttribute('data-editing-id');
+        const difficulty = document.getElementById('curr-prob-difficulty').value;
+        const type = document.getElementById('curr-prob-type').value;
+        const prompt = document.getElementById('curr-prob-prompt').value;
+        const code = document.getElementById('curr-prob-code').value;
+        const hint = document.getElementById('curr-prob-hint').value;
+        const explanation = document.getElementById('curr-prob-explanation').value;
+
+        const payload = { level, difficulty, type, prompt, code, hint, explanation };
+        if (type === 'mc') {
+          payload.choices = document.getElementById('curr-prob-choices').value.split('\n').map((s) => s.trim()).filter(Boolean);
+          payload.answer = Number(document.getElementById('curr-prob-mc-answer').value);
+        } else if (type === 'fill' || type === 'fix') {
+          payload.accepted = document.getElementById('curr-prob-accepted').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        } else if (type === 'predict') {
+          payload.output = document.getElementById('curr-prob-output').value;
+        } else if (type === 'write') {
+          payload.must = document.getElementById('curr-prob-must').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        }
+
+        try {
+          if (editingId) {
+            state.curriculumPayload = await api.updateProblem(editingId, payload);
+            state.editingProblemId = null;
+            api.showToast('Question updated.');
+          } else {
+            state.curriculumPayload = await api.createProblem(payload);
+            api.showToast(`Question added to Level ${level}.`);
+          }
+          state.facultyPayload = null;
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+  }
+
   async function loadAllLevelProblemsForStudent(studentId) {
     const levelPayloads = await Promise.all(
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => api.getStudentLevel(studentId, lvl))
@@ -615,13 +875,14 @@
         return;
       }
 
-      if (hash === '#/login' || hash === '#/register') {
+      if (hash === '#/login' || hash === '#/register' || hash === '#/verify-email') {
         if (state.user) {
           navigate(state.user.role === 'faculty' ? '#/faculty' : '#/student');
           return;
         }
-        const mode = hash === '#/register' ? 'register' : 'login';
-        main.innerHTML = pubView.renderAuthPage(mode, state.loginError);
+        const mode = hash === '#/register' ? 'register' : hash === '#/verify-email' ? 'verify' : 'login';
+        const cohorts = (state.coursePayload && state.coursePayload.cohorts) || [];
+        main.innerHTML = pubView.renderAuthPage(mode, state.loginError, state.pendingVerifyEmail, cohorts);
         state.loginError = '';
         bindHomeOrLoginEvents();
         return;
@@ -682,13 +943,13 @@
           );
           if (isPrimary) {
             const [facRes, teachersRes] = await Promise.all([
-              api.getFacultyStudents(),
+              api.getFacultyStudents(state.facultyFilter.cohortId),
               api.getTeachers()
             ]);
             state.facultyPayload = facRes;
             state.teachersList = teachersRes.teachers || [];
           } else {
-            state.facultyPayload = await api.getFacultyStudents();
+            state.facultyPayload = await api.getFacultyStudents(state.facultyFilter.cohortId);
           }
         }
         main.innerHTML = facView.renderFacultyDashboard(
@@ -699,6 +960,23 @@
           state.teachersList
         );
         bindFacultyDashboardEvents();
+        return;
+      }
+
+      if (hash === '#/faculty/curriculum') {
+        if (state.user.role !== 'faculty') {
+          navigate('#/student');
+          return;
+        }
+        if (shouldFetch || !state.curriculumPayload) {
+          state.curriculumPayload = await api.getCurriculum();
+        }
+        main.innerHTML = facView.renderFacultyCurriculum(
+          state.curriculumPayload,
+          state.curriculumLevel,
+          state.editingProblemId
+        );
+        bindFacultyCurriculumEvents();
         return;
       }
 
@@ -749,7 +1027,71 @@
     }
   }
 
+  function initChallengeProtection() {
+    let lastNoticeAt = 0;
+    function notifyProtected() {
+      const now = Date.now();
+      if (now - lastNoticeAt > 1800) {
+        lastNoticeAt = now;
+        api.showToast('Copying or inspecting challenge questions is disabled.', true);
+      }
+    }
+
+    function isProtectedLevelView() {
+      return Boolean(state.user && state.user.role === 'student' && /^#\/student\/level\/\d+$/.test(window.location.hash));
+    }
+
+    function isEditableTarget(el) {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA';
+    }
+
+    ['copy', 'cut', 'contextmenu', 'dragstart'].forEach((evtName) => {
+      document.addEventListener(evtName, (e) => {
+        if (!isProtectedLevelView()) return;
+        const inArena = e.target && e.target.closest && e.target.closest('.protected-arena');
+        if (!inArena) return;
+        if (evtName === 'cut' && isEditableTarget(e.target)) return;
+        e.preventDefault();
+        notifyProtected();
+      });
+    });
+
+    document.addEventListener('selectstart', (e) => {
+      if (!isProtectedLevelView()) return;
+      if (isEditableTarget(e.target)) return;
+      const inArena = e.target && e.target.closest && e.target.closest('.protected-arena');
+      if (inArena) {
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!isProtectedLevelView()) return;
+      const key = String(e.key || '').toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const editable = isEditableTarget(e.target);
+
+      if (key === 'f12' || (mod && e.shiftKey && ['i', 'j', 'c'].includes(key))) {
+        e.preventDefault();
+        notifyProtected();
+        return;
+      }
+      if (mod && ['p', 's', 'u'].includes(key)) {
+        e.preventDefault();
+        notifyProtected();
+        return;
+      }
+      if (mod && ['c', 'x', 'a'].includes(key) && !editable) {
+        e.preventDefault();
+        notifyProtected();
+      }
+    });
+  }
+
   async function init() {
+    initChallengeProtection();
     try {
       const [meRes, courseRes] = await Promise.all([api.getMe(), api.getCourse()]);
       state.user = meRes.authenticated ? meRes.user : null;

@@ -20,15 +20,14 @@
       <div class="stack-lg">
         <section class="hero-card" aria-labelledby="hero-heading">
           <div>
-            <span class="hero-eyebrow">10-Level C++ Quest · ${escapeHtml(cohort.name)}</span>
-            <h1 id="hero-heading">Tensor School · C++ &amp; Logical Thinking Bridge Course</h1>
+            <span class="hero-eyebrow">Tensor School · C++ &amp; Logical Thinking Bridge Course</span>
+            <h1 id="hero-heading">Your First Step into Programming</h1>
             <p class="hero-lead">
-              A structured 10-level learning quest covering beginner C++ and logical problem-solving.
-              Each level includes 5 graded challenges (2 Easy, 2 Medium, 1 Difficult) and unlocks progressively.
+              Learn C++ fundamentals, build logical thinking, and prepare for your personal interview.
             </p>
             <div class="hero-facts">
-              <span class="hero-chip">10 Levels (2 Weeks)</span>
-              <span class="hero-chip">50 Challenges · 2 Easy / 2 Mid / 1 Diff</span>
+              <span class="hero-chip">10 Levels · 60 Challenges</span>
+              <span class="hero-chip">2 Easy · 2 Medium · 2 Hard per Level</span>
               <span class="hero-chip">Progressive &amp; Self-Paced Unlock</span>
               <span class="hero-chip">XP, Stars &amp; Badges</span>
             </div>
@@ -69,9 +68,7 @@
               <table>
                 <tbody>
                   <tr><th>Language &amp; Level</th><td>${escapeHtml(p.language)} · ${escapeHtml(p.level)}</td></tr>
-                  <tr><th>Level Format</th><td>5 Problems per Level (2 Easy · 2 Medium · 1 Difficult) + Explain Your Program</td></tr>
-                  <tr><th>Unlock Rule</th><td>Levels unlock after live online classes or via Self-Paced Unlock</td></tr>
-                  <tr><th>Daily Schedule</th><td>${escapeHtml(p.dailyDuration)} per day (4 × 30 min blocks)</td></tr>
+                  <tr><th>Level Format</th><td>6 Problems per Level (2 Easy · 2 Medium · 2 Hard) + Explain Your Program</td></tr>
                   <tr><th>Teaching Method</th><td>${escapeHtml(p.teachingMethod)}</td></tr>
                   <tr><th>Final Selection</th><td>${escapeHtml(p.finalSelection)}</td></tr>
                 </tbody>
@@ -91,9 +88,21 @@
           <div class="flex-between">
             <div>
               <h2 id="syllabus-heading" class="section-title">10-Level Quest Roadmap</h2>
-              <p class="muted">Select any level below to jump straight into its challenges.</p>
+              <p class="muted">Every level has 6 beginner-friendly challenges designed step by step. Select any level to begin:</p>
             </div>
             <span class="status-badge status-cyan">Lectures Completed: ${lectureCount} of 10</span>
+          </div>
+
+          <div class="grid-3">
+            <div class="callout" style="border-left-color:var(--color-green); background:var(--color-green-bg);">
+              <strong>Easy (2):</strong> Understand the concept.
+            </div>
+            <div class="callout" style="border-left-color:var(--color-warn-border); background:var(--color-warn-bg);">
+              <strong>Medium (2):</strong> Apply the concept.
+            </div>
+            <div class="callout">
+              <strong>Hard (2):</strong> Think independently and solve a slightly challenging problem.
+            </div>
           </div>
 
           <div class="grid-2">
@@ -133,11 +142,37 @@
         <div class="grid-2">
           <section class="card stack-md" aria-labelledby="exercises-heading">
             <h2 id="exercises-heading" class="section-title">8 Core Practical Exercises</h2>
-            <ol style="margin:0; padding-left:20px; display:flex; flex-direction:column; gap:6px;">
-              ${course.practicalExercises
-                .map((ex) => `<li><strong>Level ${ex.level}:</strong> ${escapeHtml(ex.title)}</li>`)
-                .join('')}
-            </ol>
+            <p class="muted" style="margin:0;">Every core exercise maps directly to a coding challenge inside its level:</p>
+            <div class="stack-md" style="gap:10px;">
+              <div>
+                <strong>Level 1 — C++ Basics</strong>
+                <ul style="margin:4px 0 0; padding-left:20px;">
+                  <li>#1 Print Hello World.</li>
+                </ul>
+              </div>
+              <div>
+                <strong>Level 3 — Arithmetic Operations</strong>
+                <ul style="margin:4px 0 0; padding-left:20px;">
+                  <li>#2 Addition of two numbers.</li>
+                  <li>#3 Subtraction of two numbers.</li>
+                  <li>#4 Multiplication of two numbers.</li>
+                  <li>#5 Division of two numbers.</li>
+                </ul>
+              </div>
+              <div>
+                <strong>Level 5 — For Loops</strong>
+                <ul style="margin:4px 0 0; padding-left:20px;">
+                  <li>#6 Print numbers from 1 to 10.</li>
+                  <li>#7 Print multiplication tables.</li>
+                </ul>
+              </div>
+              <div>
+                <strong>Level 8 — Star Patterns</strong>
+                <ul style="margin:4px 0 0; padding-left:20px;">
+                  <li>#8 Print basic star patterns.</li>
+                </ul>
+              </div>
+            </div>
           </section>
 
           <section class="card stack-md" aria-labelledby="outcomes-overview-heading">
@@ -154,12 +189,27 @@
             </div>
           </section>
         </div>
+
+        <section class="card stack-md" aria-labelledby="home-support-heading">
+          <div class="flex-between">
+            <div>
+              <h2 id="home-support-heading" class="section-title">Need Help? Student Support</h2>
+              <p class="muted" style="margin:0;">Questions about registration, level unlocks, or interview details? Reach out directly:</p>
+            </div>
+            <div class="flex-wrap">
+              <a href="mailto:bandaleaditya04567@gmail.com" class="btn btn-secondary btn-sm">bandaleaditya04567@gmail.com</a>
+              <a href="tel:7569939909" class="btn btn-secondary btn-sm">7569939909</a>
+            </div>
+          </div>
+        </section>
       </div>
     `;
   }
 
-  function renderAuthPage(mode = 'login', errorMsg = '') {
+  function renderAuthPage(mode = 'login', errorMsg = '', pendingVerifyEmail = '', cohorts = []) {
     const isRegister = mode === 'register';
+    const isVerify = mode === 'verify';
+    const cohortList = Array.isArray(cohorts) ? cohorts : [];
     return `
       <div class="login-layout">
         <section class="login-brand-panel stack-md" aria-label="Course portal overview">
@@ -177,7 +227,7 @@
             </p>
           </div>
           <ul style="margin:0; padding-left:20px; color:#CBD5E1; font-size:0.9rem; display:flex; flex-direction:column; gap:6px;">
-            <li>50 progressive beginner C++ challenges across 10 levels</li>
+            <li>60 progressive beginner C++ challenges across 10 levels</li>
             <li>Instant feedback, hints, and explanation walkthroughs</li>
             <li>Personal interview readiness and faculty feedback</li>
           </ul>
@@ -194,20 +244,42 @@
 
         <section class="card stack-md" aria-labelledby="auth-form-heading">
           <div class="auth-tabs" role="tablist" aria-label="Account access mode">
-            <a href="#/login" class="tab-btn" role="tab" aria-selected="${!isRegister ? 'true' : 'false'}">Sign In</a>
+            <a href="#/login" class="tab-btn" role="tab" aria-selected="${!isRegister && !isVerify ? 'true' : 'false'}">Sign In</a>
             <a href="#/register" class="tab-btn" role="tab" aria-selected="${isRegister ? 'true' : 'false'}">Create Student Account</a>
+            ${isVerify ? '<span class="tab-btn" role="tab" aria-selected="true">Verify Email OTP</span>' : ''}
           </div>
 
           <div>
             <h2 id="auth-form-heading" class="section-title">
-              ${isRegister ? 'Create Your Student Account' : 'Sign In with Email & Password'}
+              ${isVerify ? 'Verify Your Email Address' : isRegister ? 'Create Your Student Account' : 'Sign In with Email & Password'}
             </h2>
           </div>
 
           ${errorMsg ? `<div class="callout callout-error" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
 
           ${
-            isRegister
+            isVerify
+              ? `
+            <form id="verify-otp-form" class="stack-md" novalidate>
+              <div class="callout">
+                Enter the <strong>6-digit verification code</strong> sent to <strong>${escapeHtml(pendingVerifyEmail || 'your email')}</strong>.
+              </div>
+              <div class="form-group">
+                <label for="otp-email">Email Address</label>
+                <input id="otp-email" name="email" type="email" required value="${escapeHtml(pendingVerifyEmail)}">
+              </div>
+              <div class="form-group">
+                <label for="otp-code">6-Digit Verification Code</label>
+                <input id="otp-code" name="code" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="123456">
+              </div>
+              <div class="flex-wrap">
+                <button type="submit" class="btn btn-primary">Verify &amp; Sign In</button>
+                <button type="button" id="resend-otp-btn" class="btn btn-secondary">Resend Code</button>
+                <a href="#/login" class="btn btn-secondary">Back to Sign In</a>
+              </div>
+            </form>
+          `
+              : isRegister
               ? `
             <form id="register-form" class="stack-md" novalidate>
               <div class="form-group">
@@ -222,6 +294,21 @@
                 <label for="register-password">Password (minimum 8 characters)</label>
                 <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="Create a strong password">
               </div>
+              ${
+                cohortList.length > 0
+                  ? `<div class="form-group">
+                       <label for="register-cohort">Cohort / Batch</label>
+                       <select id="register-cohort" name="cohortId">
+                         ${cohortList
+                           .map(
+                             (c) =>
+                               `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.code ? ` (${escapeHtml(c.code)})` : ''}</option>`
+                           )
+                           .join('')}
+                       </select>
+                     </div>`
+                  : ''
+              }
               <div class="flex-wrap">
                 <button type="submit" class="btn btn-primary">Create Account &amp; Start</button>
                 <a href="#/" class="btn btn-secondary">Back to Overview</a>

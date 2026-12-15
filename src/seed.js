@@ -80,7 +80,7 @@ const COURSE_DATA = {
       week: 1,
       weekTitle: 'Week 1 — C++ Fundamentals',
       title: 'Introduction to C++, Hello World program and cout.',
-      summary: 'Understand programming and compilers, master the C++ skeleton (#include <iostream>, using namespace std;, int main(), cout, return 0;), and solve 5 challenges (2 Easy, 2 Medium, 1 Difficult).',
+      summary: 'Understand programming and compilers, master the C++ skeleton (#include <iostream>, using namespace std;, int main(), cout, return 0;), and solve 6 challenges (2 Easy, 2 Medium, 2 Hard).',
       schedule: DAILY_SCHEDULE,
       totalHours: '2 hours',
       logicalSteps: LOGICAL_MODULE_STEPS
@@ -90,7 +90,7 @@ const COURSE_DATA = {
       week: 1,
       weekTitle: 'Week 1 — C++ Fundamentals',
       title: 'Variables, data types and cin.',
-      summary: 'Use int, float, double, char and string boxes, display values with cout, and read keyboard input via cin across 5 graded challenges.',
+      summary: 'Use int, float, double, char and string boxes, display values with cout, and read keyboard input via cin across 6 graded challenges.',
       schedule: DAILY_SCHEDULE,
       totalHours: '2 hours',
       logicalSteps: LOGICAL_MODULE_STEPS
@@ -100,7 +100,7 @@ const COURSE_DATA = {
       week: 1,
       weekTitle: 'Week 1 — C++ Fundamentals',
       title: 'Addition, subtraction, multiplication and division.',
-      summary: 'Master +, -, *, / and % remainder operators and avoid integer-division decimal loss across 5 graded problems.',
+      summary: 'Master +, -, *, / and % remainder operators and avoid integer-division decimal loss across 6 graded problems.',
       schedule: DAILY_SCHEDULE,
       totalHours: '2 hours',
       logicalSteps: LOGICAL_MODULE_STEPS
@@ -179,18 +179,18 @@ const COURSE_DATA = {
 };
 
 const STUDENT_PROFILES = [
-  { id: 'stu01', name: 'Aarav Sharma', email: 'student01@demo.local', solvedLevels: 5, partialNext: 3, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:20', interview: { status: 'Scheduled', date: '2026-12-12', result: '', criteria: { cppFundamentals: { rating: 'Strong', note: 'Solid grasp of cout, cin and loops.' }, logicalThinking: { rating: 'Strong', note: 'Traces step tables calmly.' } } }, comments: [{ id: 'cm1', author: 'Prof. Anita Verma', text: 'Great clarity explaining your for-loop sum program in Level 5. Solve the remaining 2 Level 6 problems to unlock Level 7 after lecture!', createdAt: '2026-12-06' }] },
-  { id: 'stu02', name: 'Diya Nair', email: 'student02@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4', 'lo5'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:45', interview: { status: 'Completed', date: '2026-12-06', result: 'Pass recommended', criteria: { cppFundamentals: { rating: 'Strong', note: 'Clean syntax and division handling.' }, logicalThinking: { rating: 'Strong', note: 'Breaks problems cleanly.' }, conceptUnderstanding: { rating: 'Strong', note: 'Explains loop bounds accurately.' }, programExplanation: { rating: 'Strong', note: 'Confident walkthrough without jargon.' }, learningAttitude: { rating: 'Strong', note: 'Asks thoughtful edge-case questions.' } } }, comments: [{ id: 'cm2', author: 'Prof. Anita Verma', text: 'Finished all 6 unlocked levels with 3-star precision.', createdAt: '2026-12-06' }] },
-  { id: 'stu03', name: 'Rohan Kulkarni', email: 'student03@demo.local', solvedLevels: 5, partialNext: 1, outcomes: ['lo1', 'lo2'], presentDays: [1, 2, 3, 5, 6], lastActivity: '2026-12-06 09:40', interview: { status: 'Scheduled', date: '2026-12-12', result: '' }, comments: [{ id: 'cm3', author: 'Prof. Anita Verma', text: 'Complete the remaining 4 problems in Level 6.', createdAt: '2026-12-06' }] },
-  { id: 'stu04', name: 'Sneha Iyer', email: 'student04@demo.local', solvedLevels: 2, partialNext: 1, outcomes: ['lo1'], presentDays: [1, 2, 4], lastActivity: '2026-12-04 16:15', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [{ id: 'cm4', author: 'Prof. Anita Verma', text: 'Complete Level 3 arithmetic challenges to unlock Level 4.', createdAt: '2026-12-05' }] },
-  { id: 'stu05', name: 'Kabir Mehta', email: 'student05@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:10', interview: { status: 'Scheduled', date: '2026-12-13', result: '' }, comments: [] },
-  { id: 'stu06', name: 'Ananya Rao', email: 'student06@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5], lastActivity: '2026-12-06 10:55', interview: { status: 'Completed', date: '2026-12-06', result: 'Pass recommended', criteria: { cppFundamentals: { rating: 'Strong', note: 'Accurate.' }, logicalThinking: { rating: 'Strong', note: 'Decomposes puzzles well.' }, conceptUnderstanding: { rating: 'Developing', note: 'Keep checking < vs <= bounds.' }, programExplanation: { rating: 'Strong', note: 'Clear verbal reasoning.' }, learningAttitude: { rating: 'Strong', note: 'Very proactive in labs.' } } }, comments: [] },
-  { id: 'stu07', name: 'Vikram Joshi', email: 'student07@demo.local', solvedLevels: 4, partialNext: 2, outcomes: ['lo1', 'lo2'], presentDays: [1, 2, 3, 4, 6], lastActivity: '2026-12-05 17:05', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [{ id: 'cm7', author: 'Prof. Anita Verma', text: 'Finish Level 5 loop challenges to catch up with Level 6.', createdAt: '2026-12-06' }] },
-  { id: 'stu08', name: 'Priya Deshmukh', email: 'student08@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:30', interview: { status: 'Scheduled', date: '2026-12-13', result: '' }, comments: [] },
-  { id: 'stu09', name: 'Arjun Reddy', email: 'student09@demo.local', solvedLevels: 3, partialNext: 1, outcomes: ['lo1', 'lo2'], presentDays: [1, 3, 5], lastActivity: '2026-12-05 14:20', interview: { status: 'Completed', date: '2026-12-06', result: 'Further review', criteria: { cppFundamentals: { rating: 'Developing', note: 'Needs extra semicolon/condition practice.' }, logicalThinking: { rating: 'Developing', note: 'Works well when guided step by step.' }, conceptUnderstanding: { rating: 'Needs support', note: 'Loops need reinforcement.' }, programExplanation: { rating: 'Developing', note: 'Explains variables well, struggles on loop updates.' }, learningAttitude: { rating: 'Strong', note: 'Very attentive when helped.' } } }, comments: [{ id: 'cm9', author: 'Prof. Anita Verma', text: 'Attend practice clinic to complete Level 4 conditional challenges.', createdAt: '2026-12-06' }] },
-  { id: 'stu10', name: 'Meera Krishnan', email: 'student10@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:02', interview: { status: 'Scheduled', date: '2026-12-14', result: '' }, comments: [] },
-  { id: 'stu11', name: 'Siddharth Gupta', email: 'student11@demo.local', solvedLevels: 5, partialNext: 3, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [1, 2, 3, 4, 5], lastActivity: '2026-12-05 18:10', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [] },
-  { id: 'stu12', name: 'Kavya Bansal', email: 'student12@demo.local', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4', 'lo5'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:50', interview: { status: 'Scheduled', date: '2026-12-14', result: '' }, comments: [{ id: 'cm12', author: 'Prof. Anita Verma', text: 'Excellent dry-run tracing across Level 6 loops.', createdAt: '2026-12-06' }] }
+  { id: 'stu01', name: 'Aarav Sharma', email: 'student01@tensorschool.org', solvedLevels: 5, partialNext: 3, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:20', interview: { status: 'Scheduled', date: '2026-12-12', result: '', criteria: { cppFundamentals: { rating: 'Strong', note: 'Solid grasp of cout, cin and loops.' }, logicalThinking: { rating: 'Strong', note: 'Traces step tables calmly.' } } }, comments: [{ id: 'cm1', author: 'Prof. Anita Verma', text: 'Great clarity explaining your for-loop sum program in Level 5. Solve the remaining 2 Level 6 problems to unlock Level 7 after lecture!', createdAt: '2026-12-06' }] },
+  { id: 'stu02', name: 'Diya Nair', email: 'student02@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4', 'lo5'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:45', interview: { status: 'Completed', date: '2026-12-06', result: 'Pass recommended', criteria: { cppFundamentals: { rating: 'Strong', note: 'Clean syntax and division handling.' }, logicalThinking: { rating: 'Strong', note: 'Breaks problems cleanly.' }, conceptUnderstanding: { rating: 'Strong', note: 'Explains loop bounds accurately.' }, programExplanation: { rating: 'Strong', note: 'Confident walkthrough without jargon.' }, learningAttitude: { rating: 'Strong', note: 'Asks thoughtful edge-case questions.' } } }, comments: [{ id: 'cm2', author: 'Prof. Anita Verma', text: 'Finished all 6 unlocked levels with 3-star precision.', createdAt: '2026-12-06' }] },
+  { id: 'stu03', name: 'Rohan Kulkarni', email: 'student03@tensorschool.org', solvedLevels: 5, partialNext: 1, outcomes: ['lo1', 'lo2'], presentDays: [1, 2, 3, 5, 6], lastActivity: '2026-12-06 09:40', interview: { status: 'Scheduled', date: '2026-12-12', result: '' }, comments: [{ id: 'cm3', author: 'Prof. Anita Verma', text: 'Complete the remaining 4 problems in Level 6.', createdAt: '2026-12-06' }] },
+  { id: 'stu04', name: 'Sneha Iyer', email: 'student04@tensorschool.org', solvedLevels: 2, partialNext: 1, outcomes: ['lo1'], presentDays: [1, 2, 4], lastActivity: '2026-12-04 16:15', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [{ id: 'cm4', author: 'Prof. Anita Verma', text: 'Complete Level 3 arithmetic challenges to unlock Level 4.', createdAt: '2026-12-05' }] },
+  { id: 'stu05', name: 'Kabir Mehta', email: 'student05@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:10', interview: { status: 'Scheduled', date: '2026-12-13', result: '' }, comments: [] },
+  { id: 'stu06', name: 'Ananya Rao', email: 'student06@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5], lastActivity: '2026-12-06 10:55', interview: { status: 'Completed', date: '2026-12-06', result: 'Pass recommended', criteria: { cppFundamentals: { rating: 'Strong', note: 'Accurate.' }, logicalThinking: { rating: 'Strong', note: 'Decomposes puzzles well.' }, conceptUnderstanding: { rating: 'Developing', note: 'Keep checking < vs <= bounds.' }, programExplanation: { rating: 'Strong', note: 'Clear verbal reasoning.' }, learningAttitude: { rating: 'Strong', note: 'Very proactive in labs.' } } }, comments: [] },
+  { id: 'stu07', name: 'Vikram Joshi', email: 'student07@tensorschool.org', solvedLevels: 4, partialNext: 2, outcomes: ['lo1', 'lo2'], presentDays: [1, 2, 3, 4, 6], lastActivity: '2026-12-05 17:05', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [{ id: 'cm7', author: 'Prof. Anita Verma', text: 'Finish Level 5 loop challenges to catch up with Level 6.', createdAt: '2026-12-06' }] },
+  { id: 'stu08', name: 'Priya Deshmukh', email: 'student08@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:30', interview: { status: 'Scheduled', date: '2026-12-13', result: '' }, comments: [] },
+  { id: 'stu09', name: 'Arjun Reddy', email: 'student09@tensorschool.org', solvedLevels: 3, partialNext: 1, outcomes: ['lo1', 'lo2'], presentDays: [1, 3, 5], lastActivity: '2026-12-05 14:20', interview: { status: 'Completed', date: '2026-12-06', result: 'Further review', criteria: { cppFundamentals: { rating: 'Developing', note: 'Needs extra semicolon/condition practice.' }, logicalThinking: { rating: 'Developing', note: 'Works well when guided step by step.' }, conceptUnderstanding: { rating: 'Needs support', note: 'Loops need reinforcement.' }, programExplanation: { rating: 'Developing', note: 'Explains variables well, struggles on loop updates.' }, learningAttitude: { rating: 'Strong', note: 'Very attentive when helped.' } } }, comments: [{ id: 'cm9', author: 'Prof. Anita Verma', text: 'Attend practice clinic to complete Level 4 conditional challenges.', createdAt: '2026-12-06' }] },
+  { id: 'stu10', name: 'Meera Krishnan', email: 'student10@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:02', interview: { status: 'Scheduled', date: '2026-12-14', result: '' }, comments: [] },
+  { id: 'stu11', name: 'Siddharth Gupta', email: 'student11@tensorschool.org', solvedLevels: 5, partialNext: 3, outcomes: ['lo1', 'lo2', 'lo3'], presentDays: [1, 2, 3, 4, 5], lastActivity: '2026-12-05 18:10', interview: { status: 'Not scheduled', date: '', result: '' }, comments: [] },
+  { id: 'stu12', name: 'Kavya Bansal', email: 'student12@tensorschool.org', solvedLevels: 6, partialNext: 0, outcomes: ['lo1', 'lo2', 'lo3', 'lo4', 'lo5'], presentDays: [1, 2, 3, 4, 5, 6], lastActivity: '2026-12-06 11:50', interview: { status: 'Scheduled', date: '2026-12-14', result: '' }, comments: [{ id: 'cm12', author: 'Prof. Anita Verma', text: 'Excellent dry-run tracing across Level 6 loops.', createdAt: '2026-12-06' }] }
 ];
 
 function emptyCriteria() {
@@ -254,6 +254,7 @@ function createSeedData() {
       name: 'Bandale Aditya',
       email: 'bandaleaditya04567@gmail.com',
       role: 'faculty',
+      emailVerified: true,
       passwordHash: facultyHash
     }
   ];
@@ -265,6 +266,8 @@ function createSeedData() {
       name: prof.name,
       email: prof.email,
       role: 'student',
+      cohortId: 'cohort_default',
+      emailVerified: true,
       passwordHash: studentHash
     });
 
@@ -286,6 +289,7 @@ function createSeedData() {
       id: prof.id,
       name: prof.name,
       email: prof.email,
+      cohortId: 'cohort_default',
       problemProgress: buildSeedProblemProgress(prof.solvedLevels, prof.partialNext),
       completedOutcomeIds: [...prof.outcomes],
       programExplanations: buildSeedExplanations(prof.solvedLevels),
@@ -302,14 +306,25 @@ function createSeedData() {
     };
   }
 
+  const defaultCohort = {
+    id: 'cohort_default',
+    name: 'AI-Camp Entry Cohort · Batch A',
+    code: 'BATCH-A',
+    currentDay: 6,
+    completedLectures: [1, 2, 3, 4, 5, 6],
+    levelOverrides: {}
+  };
+
   return {
     cohort: {
-      name: 'AI-Camp Entry Cohort · Batch A',
-      currentDay: 6,
-      completedLectures: [1, 2, 3, 4, 5, 6],
+      name: defaultCohort.name,
+      currentDay: defaultCohort.currentDay,
+      completedLectures: [...defaultCohort.completedLectures],
       levelOverrides: {}
     },
+    cohorts: [defaultCohort],
     course: COURSE_DATA,
+    problems: JSON.parse(JSON.stringify(PROBLEMS)),
     users,
     students,
     sessions: {}

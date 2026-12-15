@@ -103,15 +103,16 @@ function sanitizeProblemForClient(problem, answerRecord, isFaculty = false) {
   };
 }
 
-function problemsOfLevel(levelNum) {
-  return PROBLEMS.filter((p) => p.level === levelNum).sort((a, b) => a.number - b.number);
+function problemsOfLevel(levelNum, problemsSource = PROBLEMS) {
+  const list = Array.isArray(problemsSource) ? problemsSource : PROBLEMS;
+  return list.filter((p) => p.level === levelNum).sort((a, b) => a.number - b.number);
 }
 
 function expectedProgressForLevel(dayNum) {
   if (dayNum <= 0) return 0;
   const clamped = Math.min(10, Math.max(0, dayNum));
   const totalItems = PROBLEMS.length + 6;
-  const expectedDone = clamped * 5 + Math.floor((clamped / 10) * 6);
+  const expectedDone = clamped * 6 + Math.floor((clamped / 10) * 6);
   return Math.round((expectedDone / totalItems) * 100);
 }
 
@@ -130,7 +131,7 @@ function isLevelUnlocked(levelNum, { prevComplete, lectureCompleted, override })
   return Boolean(prevComplete && lectureCompleted);
 }
 
-function computeLockReason(levelNum, { prevComplete, lectureCompleted, override }) {
+function computeLockReason(levelNum, { prevComplete, lectureCompleted, override }, problemsSource = PROBLEMS) {
   if (override === 'locked') return 'Locked manually by faculty';
   if (override === 'open') return '';
   if (levelNum === 1 && !lectureCompleted) return 'Unlocks after Level 1 lecture';
@@ -141,7 +142,7 @@ function computeLockReason(levelNum, { prevComplete, lectureCompleted, override 
     return `Unlocks after Level ${levelNum} lecture is completed`;
   }
   if (!prevComplete) {
-    return `Solve all 5 problems in Level ${levelNum - 1} first`;
+    return `Solve all ${problemsOfLevel(levelNum - 1, problemsSource).length || 6} problems in Level ${levelNum - 1} first`;
   }
   return '';
 }
@@ -160,10 +161,11 @@ function computeStreak(activityDates, today = localToday()) {
   return count;
 }
 
-function calculateStudentProgress(student, course, cohort) {
+function calculateStudentProgress(student, course, cohort, problemsSource = PROBLEMS) {
   const safeStudent = student && typeof student === 'object' ? student : {};
   const safeCourse = course && typeof course === 'object' ? course : {};
   const safeCohort = cohort && typeof cohort === 'object' ? cohort : {};
+  const activeProblems = Array.isArray(problemsSource) ? problemsSource : PROBLEMS;
 
   const currentDay = safeCohort.currentDay ? safeCohort.currentDay : 6;
   const completedLectures = new Set(
@@ -210,7 +212,7 @@ function calculateStudentProgress(student, course, cohort) {
 
   for (const lvlObj of levelsList) {
     const lvlNum = lvlObj.level;
-    const probs = problemsOfLevel(lvlNum);
+    const probs = problemsOfLevel(lvlNum, activeProblems);
     let done = 0;
     let firstTryCount = 0;
 
@@ -238,7 +240,7 @@ function calculateStudentProgress(student, course, cohort) {
     let stars = 0;
     if (complete) {
       completedLevelsCount += 1;
-      stars = firstTryCount === probs.length ? 3 : firstTryCount >= 3 ? 2 : 1;
+      stars = firstTryCount === probs.length ? 3 : firstTryCount >= Math.ceil(probs.length / 2) ? 2 : 1;
       totalStars += stars;
     }
 
@@ -253,7 +255,7 @@ function calculateStudentProgress(student, course, cohort) {
     });
     const lockReason = unlocked
       ? ''
-      : computeLockReason(lvlNum, { prevComplete, lectureCompleted, override: effectiveOverride });
+      : computeLockReason(lvlNum, { prevComplete, lectureCompleted, override: effectiveOverride }, activeProblems);
 
     let status = 'locked';
     if (complete) status = 'completed';
@@ -295,7 +297,7 @@ function calculateStudentProgress(student, course, cohort) {
 
   totalXp = Math.max(0, totalXp);
 
-  const totalItems = PROBLEMS.length + validOutcomeIds.size;
+  const totalItems = activeProblems.length + validOutcomeIds.size;
   const completedItems = solvedProblems + completedOutcomes.size;
   const progressPct = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
 
@@ -323,7 +325,7 @@ function calculateStudentProgress(student, course, cohort) {
   return {
     progressPct,
     solvedProblems,
-    totalProblems: PROBLEMS.length,
+    totalProblems: activeProblems.length,
     outcomesCompleted: completedOutcomes.size,
     totalOutcomes: validOutcomeIds.size,
     completedLevelsCount,

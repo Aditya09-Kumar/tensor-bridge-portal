@@ -104,7 +104,7 @@
           <div class="flex-between">
             <div>
               <h2 id="quest-map-heading" class="section-title">10-Level C++ Quest Map</h2>
-              <p class="muted" style="margin:0;">Every level has 5 graded problems (2 Easy · 2 Medium · 1 Difficult). Unlock levels after lectures or switch to Self-Paced mode.</p>
+              <p class="muted" style="margin:0;">Every level has 6 graded problems (2 Easy · 2 Medium · 2 Hard). Unlock levels after lectures or switch to Self-Paced mode.</p>
             </div>
             <div class="flex-wrap">
               ${
@@ -139,7 +139,7 @@
                       <span class="muted" style="font-size:0.78rem; font-weight:700;">${item.done}/${item.total}</span>
                     </div>
                     <div style="font-size:0.84rem; color:var(--color-text);">${escapeHtml(item.title)}</div>
-                    <div class="muted" style="font-size:0.74rem;">2 Easy · 2 Med · 1 Diff</div>
+                    <div class="muted" style="font-size:0.74rem;">2 Easy · 2 Med · 2 Hard</div>
                     <div class="progress-track" style="height:6px;">
                       <div class="progress-fill" style="width:${item.total ? Math.round((item.done / item.total) * 100) : 0}%;"></div>
                     </div>
@@ -157,7 +157,7 @@
           <section class="card stack-md" aria-labelledby="chart-heading">
             <div>
               <h2 id="chart-heading" class="section-title">Problems Solved Per Level</h2>
-              <p class="muted" style="margin:0;">5 challenges per level across all 10 levels, with earned completion stars.</p>
+              <p class="muted" style="margin:0;">6 challenges per level across all 10 levels, with earned completion stars.</p>
             </div>
             ${renderProblemsPerLevelChart(progress.problemsPerLevel)}
             <div>
@@ -327,7 +327,8 @@
 
   function renderStudentLevel(levelPayload, studentPayload) {
     const { level: lvlMeta, levelProgress, unlocked, lockReason, problems, explanation } = levelPayload;
-    const { progress } = studentPayload;
+    const { progress, student } = studentPayload;
+    const watermarkEmail = (student && student.email) || 'Tensor School Student';
 
     const prevLvl = lvlMeta.level > 1 ? lvlMeta.level - 1 : null;
     const nextLvl = lvlMeta.level < 10 ? lvlMeta.level + 1 : null;
@@ -393,11 +394,11 @@
                                const prevLevel = progress.levels.find((l) => l.level === lvlMeta.level - 1) || {
                                  complete: false,
                                  done: 0,
-                                 total: 5
+                                 total: 6
                                };
                                return `<tr>
-                                 <td>2. Previous Level (Level ${lvlMeta.level - 1}) all 5 challenges solved</td>
-                                 <td>${prevLevel.complete ? '<span class="status-badge status-ontrack">&#10003; Completed</span>' : `<span class="status-badge status-support">In Progress (${prevLevel.done}/${prevLevel.total || 5})</span>`}</td>
+                                 <td>2. Previous Level (Level ${lvlMeta.level - 1}) all ${prevLevel.total || 6} challenges solved</td>
+                                 <td>${prevLevel.complete ? '<span class="status-badge status-ontrack">&#10003; Completed</span>' : `<span class="status-badge status-support">In Progress (${prevLevel.done}/${prevLevel.total || 6})</span>`}</td>
                                </tr>`;
                              })()
                            : ''
@@ -415,11 +416,12 @@
                 </ol>
               </section>
 
-              <section class="stack-md" aria-labelledby="arena-heading">
+              <section class="stack-md protected-arena" data-protected-arena="true" aria-labelledby="arena-heading">
                 <div class="flex-between">
                   <div>
-                    <h2 id="arena-heading" class="section-title">Level ${lvlMeta.level} Challenges (2 Easy · 2 Medium · 1 Difficult)</h2>
-                    <p class="muted" style="margin:0;">+20 XP per solved challenge, +10 XP bonus on first try, -1 XP per hint.</p>
+                    <h2 id="arena-heading" class="section-title">Level ${lvlMeta.level} Challenges (2 Easy · 2 Medium · 2 Hard)</h2>
+                    <p class="muted" style="margin:0;"><strong>Easy:</strong> Understand the concept · <strong>Medium:</strong> Apply the concept · <strong>Hard:</strong> Think independently and solve a slightly challenging problem.</p>
+                    <p class="muted" style="margin:4px 0 0;">+20 XP per solved challenge, +10 XP bonus on first try, -1 XP per hint.</p>
                   </div>
                 </div>
 
@@ -427,9 +429,10 @@
                   .map(
                     (p) => `
                   <article class="problem-card ${p.status === 'correct' ? 'is-solved' : ''}" id="card_${escapeHtml(p.id)}">
+                    <div class="arena-watermark" aria-hidden="true">${escapeHtml(watermarkEmail)}</div>
                     <div class="flex-between">
                       <div class="flex-wrap">
-                        <strong>Challenge ${p.number} of 5</strong>
+                        <strong>Challenge ${p.number} of ${problems.length || 6}</strong>
                         ${difficultyBadgeHtml(p.difficulty)}
                         <span class="status-badge status-neutral">${escapeHtml(TYPE_LABELS[p.type] || p.type)}</span>
                       </div>
@@ -450,8 +453,7 @@
                       p.code
                         ? `<div class="code-block-wrap">
                              <div class="flex-between" style="margin-bottom:6px;">
-                               <span class="muted" style="font-size:0.78rem;">C++ Snippet</span>
-                               <button type="button" class="btn btn-secondary btn-sm" data-copy-code="code_${escapeHtml(p.id)}">Copy Code</button>
+                               <span class="muted" style="font-size:0.78rem;">C++ Snippet (Read-Only)</span>
                              </div>
                              <pre class="code-snippet" id="code_${escapeHtml(p.id)}"><code>${escapeHtml(p.code)}</code></pre>
                            </div>`

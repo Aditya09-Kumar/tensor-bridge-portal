@@ -1,5 +1,63 @@
 const fs = require('fs');
 const path = require('path');
+const { PROBLEMS } = require('./problems');
+
+const REMOTE_STORE_KEY = process.env.UPSTASH_STORE_KEY || 'tensor_bridge_portal_store_v1';
+let remoteCache = null;
+let remoteDirty = false;
+
+function isRemoteStoreConfigured() {
+  return Boolean(
+    process.env.UPSTASH_REDIS_REST_URL &&
+      process.env.UPSTASH_REDIS_REST_URL.trim() &&
+      process.env.UPSTASH_REDIS_REST_TOKEN &&
+      process.env.UPSTASH_REDIS_REST_TOKEN.trim()
+  );
+}
+
+function resetRemoteCacheForTest() {
+  remoteCache = null;
+  remoteDirty = false;
+}
+
+async function hydrateStoreFromRemote(fetchImpl = fetch) {
+  if (!isRemoteStoreConfigured()) return null;
+  const baseUrl = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
+  const res = await fetchImpl(`${baseUrl}/get/${encodeURIComponent(REMOTE_STORE_KEY)}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash Redis read failed (${res.status})`);
+  }
+  const payload = await res.json();
+  if (payload && typeof payload.result === 'string' && payload.result.length > 0) {
+    remoteCache = JSON.parse(payload.result);
+    remoteDirty = false;
+  } else {
+    remoteCache = null;
+  }
+  return remoteCache;
+}
+
+async function flushStoreToRemote(fetchImpl = fetch) {
+  if (!isRemoteStoreConfigured() || !remoteDirty || !remoteCache) return false;
+  const baseUrl = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
+  const res = await fetchImpl(`${baseUrl}/set/${encodeURIComponent(REMOTE_STORE_KEY)}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'text/plain; charset=utf-8'
+    },
+    body: JSON.stringify(remoteCache)
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash Redis write failed (${res.status})`);
+  }
+  remoteDirty = false;
+  return true;
+}
 
 function getStorePath() {
   return process.env.STORE_PATH
@@ -8,6 +66,9 @@ function getStorePath() {
 }
 
 function readStore() {
+  if (isRemoteStoreConfigured()) {
+    return remoteCache;
+  }
   const filePath = getStorePath();
   if (!fs.existsSync(filePath)) {
     return null;
@@ -17,6 +78,11 @@ function readStore() {
 }
 
 function writeStore(data) {
+  if (isRemoteStoreConfigured()) {
+    remoteCache = data;
+    remoteDirty = true;
+    return;
+  }
   const filePath = getStorePath();
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
@@ -36,6 +102,7 @@ function createBlankStudentRecord(user, interviewCriteria = []) {
     id: user.id,
     name: user.name || 'Student',
     email: user.email || '',
+    cohortId: user.cohortId || 'cohort_default',
     problemProgress: {},
     completedOutcomeIds: [],
     programExplanations: {},
@@ -59,6 +126,10 @@ function normalizeStudentFields(stu, user, interviewCriteria = []) {
   if (!stu.id && user) { stu.id = user.id; changed = true; }
   if (!stu.name && user) { stu.name = user.name; changed = true; }
   if (!stu.email && user) { stu.email = user.email; changed = true; }
+  if (!stu.cohortId) {
+    stu.cohortId = (user && user.cohortId) || 'cohort_default';
+    changed = true;
+  }
   if (!stu.problemProgress || typeof stu.problemProgress !== 'object') {
     stu.problemProgress = {};
     changed = true;
@@ -155,6 +226,10 @@ function ensureStore(createDefaultFn) {
     data.cohort = fresh.cohort;
     dirty = true;
   }
+  if (!Array.isArray(data.problems) || data.problems.length === 0) {
+    data.problems = JSON.parse(JSON.stringify(PROBLEMS));
+    dirty = true;
+  }
   if (!data.students || typeof data.students !== 'object') {
     data.students = {};
     dirty = true;
@@ -187,12 +262,49 @@ function mutateStore(mutatorFn) {
   return { data, result };
 }
 
+function getCohortsFromStore(store) {
+  if (store && Array.isArray(store.cohorts) && store.cohorts.length > 0) {
+    return store.cohorts;
+  }
+  const legacy = (store && store.cohort) || {};
+  return [
+    {
+      id: 'cohort_default',
+      name: legacy.name || 'AI-Camp Entry Cohort · Batch A',
+      code: 'BATCH-A',
+      currentDay: Number(legacy.currentDay) || 1,
+      completedLectures: Array.isArray(legacy.completedLectures) ? legacy.completedLectures : [1],
+      levelOverrides:
+        legacy.levelOverrides && typeof legacy.levelOverrides === 'object' ? legacy.levelOverrides : {}
+    }
+  ];
+}
+
+function getStudentCohort(store, student) {
+  const cohorts = getCohortsFromStore(store);
+  const targetId = student && student.cohortId;
+  return cohorts.find((c) => c.id === targetId) || cohorts[0];
+}
+
+function getProblemsFromStore(store) {
+  return store && Array.isArray(store.problems) && store.problems.length > 0
+    ? store.problems
+    : PROBLEMS;
+}
+
 module.exports = {
   getStorePath,
+  isRemoteStoreConfigured,
+  hydrateStoreFromRemote,
+  flushStoreToRemote,
+  resetRemoteCacheForTest,
   readStore,
   writeStore,
   createBlankStudentRecord,
   getOrCreateStudentRecord,
+  getCohortsFromStore,
+  getStudentCohort,
+  getProblemsFromStore,
   ensureStore,
   mutateStore
 };

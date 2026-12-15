@@ -9,7 +9,7 @@
     const chartW = width - padLeft - padRight;
     const chartH = height - padTop - padBottom;
 
-    const maxTotal = 5;
+    const maxTotal = 6;
     const stepW = chartW / problemsPerLevel.length;
     const barW = Math.min(34, stepW * 0.56);
 
@@ -73,7 +73,7 @@
         <div class="flex-wrap muted" style="font-size:0.8rem; margin-top:4px;">
           <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#01C686;"></span> Level complete (5/5)</span>
           <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#06B6D4;"></span> In progress</span>
-          <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--color-border-light);"></span> Total (5 per level)</span>
+          <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--color-border-light);"></span> Total (6 per level)</span>
         </div>
       </div>
     `;

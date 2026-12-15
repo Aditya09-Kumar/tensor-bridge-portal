@@ -1222,3 +1222,50 @@ tbody tr:hover {
   background: #172136;
   color: var(--color-text-muted);
 }
+
+/* Protected Challenge Arena (Anti-Copy Deterrents) */
+.protected-arena .problem-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.protected-arena .problem-card p,
+.protected-arena .problem-card pre,
+.protected-arena .problem-card code,
+.protected-arena .problem-card label span,
+.protected-arena .problem-card .callout,
+.protected-arena .problem-card strong {
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+}
+
+.protected-arena input,
+.protected-arena textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.arena-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--color-heading);
+  opacity: 0.05;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: nowrap;
+  z-index: 0;
+}
+
+@media print {
+  .protected-arena {
+    display: none !important;
+  }
+}

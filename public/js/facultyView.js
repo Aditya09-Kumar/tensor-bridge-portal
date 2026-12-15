@@ -18,7 +18,7 @@
   }
 
   function renderFacultyDashboard(facultyPayload, coursePayload, filterState, currentUser, teachersList) {
-    const { cohort, summary, students } = facultyPayload;
+    const { cohort, summary, students, cohorts = [], selectedCohortId = 'all' } = facultyPayload;
     const { course } = coursePayload;
     const { search, statusFilter, sortKey, sortDir } = filterState;
     const isPrimary = Boolean(
@@ -27,9 +27,15 @@
           (currentUser.email && currentUser.email.toLowerCase() === 'bandaleaditya04567@gmail.com'))
     );
     const teachers = Array.isArray(teachersList) ? teachersList : [];
+    const activeCohort =
+      (selectedCohortId !== 'all' && cohorts.find((c) => c.id === selectedCohortId)) || cohort || cohorts[0] || {};
+    const exportHref =
+      selectedCohortId && selectedCohortId !== 'all'
+        ? `/api/faculty/students/export.csv?cohortId=${encodeURIComponent(selectedCohortId)}`
+        : '/api/faculty/students/export.csv';
 
-    const completedSet = new Set(cohort.completedLectures || []);
-    const overrides = cohort.levelOverrides || {};
+    const completedSet = new Set(activeCohort.completedLectures || []);
+    const overrides = activeCohort.levelOverrides || {};
     const nextPendingLecture = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].find((d) => !completedSet.has(d));
 
     const query = (search || '').trim().toLowerCase();
@@ -46,14 +52,56 @@
         <div class="flex-between">
           <div>
             <h1 style="margin:0 0 4px; font-size:1.55rem; color:var(--color-heading);">Faculty Dashboard</h1>
-            <p class="muted" style="margin:0;">${escapeHtml(cohort.name)} · Manage lectures, level unlocks &amp; interviews</p>
+            <p class="muted" style="margin:0;">${selectedCohortId === 'all' ? `All Cohorts (${cohorts.length})` : escapeHtml(activeCohort.name || '')} · Manage cohorts, lectures, level unlocks &amp; interviews</p>
           </div>
           <div class="flex-wrap">
-            <a href="/api/faculty/students/export.csv" class="btn btn-secondary" download>Export Class CSV</a>
+            <a href="#/faculty/curriculum" class="btn btn-primary">Edit Syllabus &amp; Questions</a>
+            <a href="${exportHref}" class="btn btn-secondary" download>Export Class CSV</a>
           </div>
         </div>
 
-        <section class="grid-3" aria-label="Cohort summary metrics">
+        <section class="card stack-md" aria-labelledby="cohort-mgmt-heading">
+          <div class="flex-between">
+            <div>
+              <h2 id="cohort-mgmt-heading" class="section-title">Cohorts / Batches (${cohorts.length})</h2>
+              <p class="muted" style="margin:0;">Run multiple cohorts with different student counts and independent level unlocks.</p>
+            </div>
+            <div class="flex-wrap" style="align-items:end;">
+              <div class="form-group" style="min-width:220px;">
+                <label for="faculty-cohort-select">Active View / Filter</label>
+                <select id="faculty-cohort-select">
+                  <option value="all" ${selectedCohortId === 'all' ? 'selected' : ''}>All Cohorts (${cohorts.reduce((sum, c) => sum + (c.studentCount || 0), 0)} students)</option>
+                  ${cohorts
+                    .map(
+                      (c) =>
+                        `<option value="${escapeHtml(c.id)}" ${selectedCohortId === c.id ? 'selected' : ''}>${escapeHtml(c.name)} (${c.studentCount || 0} students)</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              ${
+                selectedCohortId !== 'all' && cohorts.length > 1 && (activeCohort.studentCount || 0) === 0
+                  ? `<button type="button" id="delete-cohort-btn" data-cohort-id="${escapeHtml(activeCohort.id)}" class="btn btn-danger btn-sm">Delete Empty Cohort</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <form id="create-cohort-form" class="grid-3" style="align-items:end;">
+            <div class="form-group">
+              <label for="new-cohort-name">New Cohort Name</label>
+              <input id="new-cohort-name" type="text" required placeholder="e.g. AI-Camp · Batch B">
+            </div>
+            <div class="form-group">
+              <label for="new-cohort-code">Cohort Code (Optional)</label>
+              <input id="new-cohort-code" type="text" placeholder="e.g. BATCH-B">
+            </div>
+            <div>
+              <button type="submit" class="btn btn-navy">+ Create Cohort</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="grid-4" aria-label="Cohort summary metrics">
           <div class="kpi-card">
             <p class="kpi-label">Total Students</p>
             <p class="kpi-value">${summary.totalStudents}</p>
@@ -62,7 +110,12 @@
           <div class="kpi-card is-green">
             <p class="kpi-label">Average Progress</p>
             <p class="kpi-value">${summary.avgProgress}%</p>
-            <p class="kpi-sub">Benchmark lecture: Level ${cohort.currentDay} of 10</p>
+            <p class="kpi-sub">${summary.totalProblemsSolved || 0} total problems solved</p>
+          </div>
+          <div class="kpi-card is-cyan">
+            <p class="kpi-label">Cohort XP &amp; Stars</p>
+            <p class="kpi-value">${summary.avgXp || 0} XP</p>
+            <p class="kpi-sub">Avg ${summary.avgStars || 0} &#9733; per student</p>
           </div>
           <div class="kpi-card is-warn">
             <p class="kpi-label">Needing Support</p>
@@ -70,6 +123,48 @@
             <p class="kpi-sub">Students 1+ levels behind schedule</p>
           </div>
         </section>
+
+        ${
+          Array.isArray(summary.levelStats) && summary.levelStats.length > 0
+            ? `<section class="card stack-md" aria-labelledby="cohort-level-stats-heading">
+                 <div>
+                   <h2 id="cohort-level-stats-heading" class="section-title">All-Students Stats by Level (Levels 1–10)</h2>
+                   <p class="muted" style="margin:0;">Completion counts and average solved challenges (out of 6) across all registered students.</p>
+                 </div>
+                 <div class="table-wrap">
+                   <table>
+                     <thead>
+                       <tr>
+                         <th>Level</th>
+                         <th>Topic</th>
+                         <th>Students Completed</th>
+                         <th>Avg Solved / 6</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${summary.levelStats
+                         .map(
+                           (ls) => `
+                         <tr>
+                           <td><strong>Level ${ls.level}</strong></td>
+                           <td>${escapeHtml(ls.title)}</td>
+                           <td>${ls.completedStudents} / ${summary.totalStudents}</td>
+                           <td style="min-width:130px;">
+                             <strong>${ls.avgSolved} / ${ls.totalPerLevel}</strong>
+                             <div class="progress-track" style="height:6px; margin-top:4px;">
+                               <div class="progress-fill" style="width:${ls.totalPerLevel ? Math.round((ls.avgSolved / ls.totalPerLevel) * 100) : 0}%;"></div>
+                             </div>
+                           </td>
+                         </tr>
+                       `
+                         )
+                         .join('')}
+                     </tbody>
+                   </table>
+                 </div>
+               </section>`
+            : ''
+        }
 
         <section class="card stack-md" aria-labelledby="lecture-unlock-heading">
           <div class="flex-between">
@@ -189,9 +284,13 @@
                        <tr>
                          <th>Name</th>
                          <th>Email</th>
+                         <th>Cohort</th>
                          <th>Progress %</th>
-                         <th>Levels / XP</th>
-                         <th>This Week</th>
+                         <th>Problems</th>
+                         <th>Levels / XP / &#9733;</th>
+                         <th>Outcomes &amp; Badges</th>
+                         <th>Streak</th>
+                         <th>Interview</th>
                          <th>Last Activity</th>
                          <th>Status</th>
                          <th>Action</th>
@@ -204,18 +303,34 @@
                          <tr>
                            <td><strong>${escapeHtml(s.name)}</strong></td>
                            <td>${escapeHtml(s.email)}</td>
+                           <td>
+                             <select class="btn-sm" style="width:auto; min-width:130px; padding:4px 8px;" data-move-student-cohort="${escapeHtml(s.id)}" aria-label="Cohort for ${escapeHtml(s.name)}">
+                               ${cohorts
+                                 .map(
+                                   (c) =>
+                                     `<option value="${escapeHtml(c.id)}" ${s.cohortId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+                                 )
+                                 .join('')}
+                             </select>
+                           </td>
                            <td style="min-width:115px;">
                              <strong>${s.progressPct}%</strong>
                              <div class="progress-track" style="height:7px; margin-top:4px;">
                                <div class="progress-fill" style="width:${s.progressPct}%;"></div>
                              </div>
                            </td>
-                           <td>L${s.completedLevelsCount}/10 · ${s.xp} XP</td>
-                           <td>${s.tasksDoneThisWeek}</td>
+                           <td>${s.solvedProblems}/${s.totalProblems}</td>
+                           <td>L${s.completedLevelsCount}/10 · ${s.xp} XP · ${s.stars}&#9733;</td>
+                           <td>${s.outcomesCompleted || 0}/${s.totalOutcomes || 6} · ${s.badgesCount || 0} badges</td>
+                           <td>${s.streak || 0}d</td>
+                           <td>${escapeHtml((s.interview && s.interview.status) || 'Not scheduled')}</td>
                            <td style="white-space:nowrap;">${escapeHtml(s.lastActivity)}</td>
                            <td>${statusBadgeHtml(s.status)}</td>
                            <td>
-                             <a href="#/faculty/student/${encodeURIComponent(s.id)}" class="btn btn-navy btn-sm">Open Detail</a>
+                             <div class="flex-wrap">
+                               <a href="#/faculty/student/${encodeURIComponent(s.id)}" class="btn btn-navy btn-sm">Open Detail</a>
+                               <button type="button" class="btn btn-danger btn-sm" data-remove-student="${escapeHtml(s.id)}" data-student-name="${escapeHtml(s.name)}">Remove</button>
+                             </div>
                            </td>
                          </tr>
                        `
@@ -557,8 +672,192 @@
     `;
   }
 
+  function renderFacultyCurriculum(curriculumPayload, selectedLevel = 1, editingProblemId = null) {
+    const levels = (curriculumPayload && curriculumPayload.levels) || [];
+    const allProblems = (curriculumPayload && curriculumPayload.problems) || [];
+    const lvlNum = Number(selectedLevel) || 1;
+    const lvlMeta = levels.find((l) => l.level === lvlNum) || { level: lvlNum, title: '', summary: '' };
+    const lvlProblems = allProblems
+      .filter((p) => p.level === lvlNum)
+      .sort((a, b) => a.number - b.number);
+    const editing = editingProblemId ? lvlProblems.find((p) => p.id === editingProblemId) : null;
+    const activeType = editing ? editing.type : 'mc';
+
+    return `
+      <div class="stack-lg">
+        <div class="flex-between">
+          <div>
+            <a href="#/faculty" class="btn btn-secondary btn-sm">&larr; Back to Faculty Dashboard</a>
+            <h1 style="margin:10px 0 4px; font-size:1.55rem; color:var(--color-heading);">Syllabus &amp; Question Editor</h1>
+            <p class="muted" style="margin:0;">Edit level titles, summaries, and questions across Levels 1 to 10.</p>
+          </div>
+          <div class="flex-wrap">
+            ${levels
+              .map(
+                (l) => `
+              <button type="button" class="tab-btn" data-curr-level="${l.level}"
+                      aria-selected="${l.level === lvlNum ? 'true' : 'false'}">
+                L${l.level}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <section class="card stack-md" aria-labelledby="edit-level-heading">
+          <h2 id="edit-level-heading" class="section-title">Level ${lvlMeta.level} Syllabus Details</h2>
+          <form id="edit-level-form" data-level="${lvlMeta.level}" class="stack-md">
+            <div class="form-group">
+              <label for="level-title-input">Level ${lvlMeta.level} Title</label>
+              <input id="level-title-input" type="text" required minlength="3" value="${escapeHtml(lvlMeta.title)}">
+            </div>
+            <div class="form-group">
+              <label for="level-summary-input">Level ${lvlMeta.level} Summary / Description</label>
+              <textarea id="level-summary-input" required minlength="5">${escapeHtml(lvlMeta.summary)}</textarea>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-navy">Save Level ${lvlMeta.level} Syllabus</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card stack-md" aria-labelledby="curr-questions-heading">
+          <div class="flex-between">
+            <div>
+              <h2 id="curr-questions-heading" class="section-title">Level ${lvlMeta.level} Questions (${lvlProblems.length})</h2>
+              <p class="muted" style="margin:0;">Changes update student challenges immediately.</p>
+            </div>
+          </div>
+
+          ${
+            lvlProblems.length === 0
+              ? '<div class="callout"><p style="margin:0;">No questions in this level yet. Add one below.</p></div>'
+              : `<div class="stack-md">
+                  ${lvlProblems
+                    .map(
+                      (p) => `
+                    <article class="problem-card">
+                      <div class="flex-between">
+                        <div class="flex-wrap">
+                          <strong>Question ${p.number}</strong>
+                          ${difficultyBadgeHtml(p.difficulty)}
+                          <span class="status-badge status-neutral">${escapeHtml(p.type)}</span>
+                        </div>
+                        <div class="flex-wrap">
+                          <button type="button" class="btn btn-secondary btn-sm" data-edit-curr-problem="${escapeHtml(p.id)}">Edit</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-delete-curr-problem="${escapeHtml(p.id)}">Delete</button>
+                        </div>
+                      </div>
+                      <p style="margin:0; font-weight:600; color:var(--color-heading);">${escapeHtml(p.prompt)}</p>
+                      ${p.code ? `<pre class="code-snippet"><code>${escapeHtml(p.code)}</code></pre>` : ''}
+                      <div class="muted" style="font-size:0.84rem;">
+                        ${
+                          p.type === 'mc'
+                            ? `Options: ${(p.choices || []).map((c, idx) => `${idx === p.answer ? '<strong>[' + idx + ' ✓]</strong>' : '[' + idx + ']'} ${escapeHtml(c)}`).join(' · ')}`
+                            : p.type === 'fill' || p.type === 'fix'
+                            ? `Accepted: ${escapeHtml((p.accepted || []).join(', '))}`
+                            : p.type === 'predict'
+                            ? `Expected output: <code>${escapeHtml(p.output || '')}</code>`
+                            : `Required patterns: <code>${escapeHtml((p.must || []).join(' , '))}</code>`
+                        }
+                      </div>
+                    </article>
+                  `
+                    )
+                    .join('')}
+                </div>`
+          }
+        </section>
+
+        <section class="card stack-md" aria-labelledby="problem-editor-heading">
+          <div class="flex-between">
+            <h2 id="problem-editor-heading" class="section-title">
+              ${editing ? `Edit Question ${editing.number} (Level ${lvlMeta.level})` : `Add New Question to Level ${lvlMeta.level}`}
+            </h2>
+            ${editing ? '<button type="button" id="cancel-edit-problem-btn" class="btn btn-secondary btn-sm">Cancel Edit</button>' : ''}
+          </div>
+          <form id="curriculum-problem-form" data-level="${lvlMeta.level}" data-editing-id="${editing ? escapeHtml(editing.id) : ''}" class="stack-md">
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="curr-prob-difficulty">Difficulty</label>
+                <select id="curr-prob-difficulty">
+                  <option value="Easy" ${editing && editing.difficulty === 'Easy' ? 'selected' : ''}>Easy</option>
+                  <option value="Medium" ${editing && editing.difficulty === 'Medium' ? 'selected' : ''}>Medium</option>
+                  <option value="Difficult" ${editing && editing.difficulty === 'Difficult' ? 'selected' : ''}>Hard</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="curr-prob-type">Question Type</label>
+                <select id="curr-prob-type">
+                  <option value="mc" ${activeType === 'mc' ? 'selected' : ''}>Multiple Choice (mc)</option>
+                  <option value="fill" ${activeType === 'fill' ? 'selected' : ''}>Fill in the Blank (fill)</option>
+                  <option value="fix" ${activeType === 'fix' ? 'selected' : ''}>Find the Bug (fix)</option>
+                  <option value="predict" ${activeType === 'predict' ? 'selected' : ''}>Predict Output (predict)</option>
+                  <option value="write" ${activeType === 'write' ? 'selected' : ''}>Write C++ Program (write)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="curr-prob-prompt">Question Prompt</label>
+              <textarea id="curr-prob-prompt" required minlength="5" placeholder="Enter the question prompt...">${editing ? escapeHtml(editing.prompt) : ''}</textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="curr-prob-code">C++ Code Snippet (optional)</label>
+              <textarea id="curr-prob-code" class="code-textarea" spellcheck="false" placeholder="Optional starter or trace code...">${editing && editing.code ? escapeHtml(editing.code) : ''}</textarea>
+            </div>
+
+            <div id="curr-type-mc" class="stack-md" style="display:${activeType === 'mc' ? 'flex' : 'none'};">
+              <div class="form-group">
+                <label for="curr-prob-choices">Multiple Choice Options (one per line)</label>
+                <textarea id="curr-prob-choices" placeholder="Option 0&#10;Option 1&#10;Option 2">${editing && Array.isArray(editing.choices) ? escapeHtml(editing.choices.join('\n')) : ''}</textarea>
+              </div>
+              <div class="form-group">
+                <label for="curr-prob-mc-answer">Correct Option Index (0 for first line, 1 for second, etc.)</label>
+                <input id="curr-prob-mc-answer" type="text" value="${editing && editing.answer !== undefined ? editing.answer : 0}">
+              </div>
+            </div>
+
+            <div id="curr-type-accepted" class="form-group" style="display:${activeType === 'fill' || activeType === 'fix' ? 'flex' : 'none'};">
+              <label for="curr-prob-accepted">Accepted Answers (one per line)</label>
+              <textarea id="curr-prob-accepted" class="code-textarea" spellcheck="false" placeholder="Exact accepted answers, one per line...">${editing && Array.isArray(editing.accepted) ? escapeHtml(editing.accepted.join('\n')) : ''}</textarea>
+            </div>
+
+            <div id="curr-type-predict" class="form-group" style="display:${activeType === 'predict' ? 'flex' : 'none'};">
+              <label for="curr-prob-output">Expected Exact Output</label>
+              <textarea id="curr-prob-output" class="code-textarea" spellcheck="false" placeholder="Exact stdout lines...">${editing && editing.output ? escapeHtml(editing.output) : ''}</textarea>
+            </div>
+
+            <div id="curr-type-write" class="form-group" style="display:${activeType === 'write' ? 'flex' : 'none'};">
+              <label for="curr-prob-must">Required C++ Patterns / Keywords (one regex per line)</label>
+              <textarea id="curr-prob-must" class="code-textarea" spellcheck="false" placeholder="#include\\s*<iostream>&#10;int\\s+main\\s*\\(&#10;cout\\s*<<">${editing && Array.isArray(editing.must) ? escapeHtml(editing.must.join('\n')) : ''}</textarea>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="curr-prob-hint">Hint</label>
+                <input id="curr-prob-hint" type="text" value="${editing && editing.hint ? escapeHtml(editing.hint) : ''}" placeholder="Helpful beginner hint...">
+              </div>
+              <div class="form-group">
+                <label for="curr-prob-explanation">Explanation (shown after solving)</label>
+                <input id="curr-prob-explanation" type="text" value="${editing && editing.explanation ? escapeHtml(editing.explanation) : ''}" placeholder="Why this answer is right...">
+              </div>
+            </div>
+
+            <div>
+              <button type="submit" class="btn btn-primary">${editing ? 'Save Question Changes' : 'Add Question to Level'}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
   window.PortalFacultyView = {
     renderFacultyDashboard,
-    renderFacultyStudentDetail
+    renderFacultyStudentDetail,
+    renderFacultyCurriculum
   };
 })();

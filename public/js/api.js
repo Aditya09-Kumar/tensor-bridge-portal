@@ -36,7 +36,7 @@
   function difficultyBadgeHtml(diff) {
     if (diff === 'Easy') return '<span class="diff-badge diff-easy">Easy</span>';
     if (diff === 'Medium') return '<span class="diff-badge diff-medium">Medium</span>';
-    return '<span class="diff-badge diff-difficult">Difficult</span>';
+    return '<span class="diff-badge diff-difficult">Hard</span>';
   }
 
   async function request(url, options = {}) {
@@ -54,6 +54,8 @@
     if (!res.ok) {
       const err = new Error((body && body.error) || `Request failed (${res.status})`);
       err.status = res.status;
+      if (body && body.requiresVerification) err.requiresVerification = true;
+      if (body && body.email) err.email = body.email;
       throw err;
     }
     return body;
@@ -71,10 +73,20 @@
         method: 'POST',
         body: JSON.stringify({ email, password })
       }),
-    register: (name, email, password) =>
+    register: (name, email, password, cohortId) =>
       request('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ name, email, password })
+        body: JSON.stringify({ name, email, password, cohortId })
+      }),
+    verifyOtp: (email, code) =>
+      request('/api/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email, code })
+      }),
+    resendOtp: (email) =>
+      request('/api/auth/resend-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email })
       }),
     logout: () => request('/api/auth/logout', { method: 'POST' }),
     changePassword: (currentPassword, newPassword) =>
@@ -114,10 +126,34 @@
         method: 'PUT',
         body: JSON.stringify(payload)
       }),
-    getFacultyStudents: () => request('/api/faculty/students'),
-    unlockAllLectures: () =>
+    getFacultyStudents: (cohortId = '') =>
+      request(
+        cohortId && cohortId !== 'all'
+          ? `/api/faculty/students?cohortId=${encodeURIComponent(cohortId)}`
+          : '/api/faculty/students'
+      ),
+    createCohort: (name, code) =>
+      request('/api/faculty/cohorts', {
+        method: 'POST',
+        body: JSON.stringify({ name, code })
+      }),
+    deleteCohort: (cohortId) =>
+      request(`/api/faculty/cohorts/${encodeURIComponent(cohortId)}`, {
+        method: 'DELETE'
+      }),
+    moveStudentCohort: (studentId, cohortId) =>
+      request(`/api/faculty/students/${encodeURIComponent(studentId)}/cohort`, {
+        method: 'PUT',
+        body: JSON.stringify({ cohortId })
+      }),
+    removeStudent: (studentId) =>
+      request(`/api/faculty/students/${encodeURIComponent(studentId)}`, {
+        method: 'DELETE'
+      }),
+    unlockAllLectures: (cohortId = '') =>
       request('/api/faculty/lectures/unlock-all', {
-        method: 'PUT'
+        method: 'PUT',
+        body: JSON.stringify(cohortId ? { cohortId } : {})
       }),
     updateLectureUnlock: (level, payload) =>
       request('/api/faculty/lectures', {
@@ -147,6 +183,26 @@
       }),
     removeTeacher: (teacherId) =>
       request(`/api/faculty/teachers/${encodeURIComponent(teacherId)}`, {
+        method: 'DELETE'
+      }),
+    getCurriculum: () => request('/api/faculty/curriculum'),
+    updateLevelDetails: (level, payload) =>
+      request(`/api/faculty/levels/${Number(level)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      }),
+    createProblem: (payload) =>
+      request('/api/faculty/problems', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }),
+    updateProblem: (problemId, payload) =>
+      request(`/api/faculty/problems/${encodeURIComponent(problemId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      }),
+    deleteProblem: (problemId) =>
+      request(`/api/faculty/problems/${encodeURIComponent(problemId)}`, {
         method: 'DELETE'
       })
   };

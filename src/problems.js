@@ -1,5 +1,5 @@
-// 50 beginner C++ & logical thinking problems: 10 levels x 5 problems each.
-// Strictly 2 Easy, 2 Medium, 1 Difficult per level.
+// 60 beginner C++ & logical thinking problems: 10 levels x 6 problems each.
+// Strictly 2 Easy, 2 Medium, 2 Difficult (Hard) per level.
 // Scope strictly beginner C++ (no arrays, pointers, classes, objects, recursion, or advanced data structures).
 
 const PROBLEMS = [
@@ -69,6 +69,18 @@ const PROBLEMS = [
     hint: 'Use #include <iostream>, using namespace std;, int main() { cout << "Hello World!" << endl; return 0; }.',
     explanation: 'A complete C++ skeleton includes iostream, std namespace, int main(), cout << "Hello World!", and return 0;.'
   },
+  {
+    id: 'l1_p6',
+    level: 1,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'predict',
+    prompt: 'Trace every line carefully and write the exact multi-line output:',
+    code: 'cout << "C++";\ncout << "Quest" << endl;\ncout << "Level " << 1;',
+    output: 'C++Quest\nLevel 1',
+    hint: 'The first two cout statements share line 1 until endl moves to line 2.',
+    explanation: '"C++" and "Quest" join on line 1, endl breaks to line 2, and "Level 1" prints on line 2.'
+  },
 
   // ================= LEVEL 2: Variables, Data Types & cin =================
   {
@@ -129,6 +141,17 @@ const PROBLEMS = [
     must: ['#include\\s*<iostream>', '#include\\s*<string>', 'int\\s+main\\s*\\(', '\\bint\\b', '\\bstring\\b', 'cin\\s*>>', 'cout\\s*<<', 'return\\s+0\\s*;'],
     hint: 'Include both <iostream> and <string>, declare variables, read with cin >>, and output with cout <<.',
     explanation: 'Interactive C++ programs include <string> for text, declare typed boxes, read input via cin >>, and print with cout <<.'
+  },
+  {
+    id: 'l2_p6',
+    level: 2,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'write',
+    prompt: 'Write a complete C++ program that reads two ints a and b using cin, swaps their values using a third variable temp, and prints the swapped values.',
+    must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '\\btemp\\b', 'cout\\s*<<'],
+    hint: 'Save a into temp (int temp = a;), assign a = b;, then assign b = temp;.',
+    explanation: 'A temporary variable temp prevents overwriting a before copying it into b.'
   },
 
   // ================= LEVEL 3: Arithmetic Operations (+, -, *, /, %) =================
@@ -198,6 +221,18 @@ const PROBLEMS = [
     hint: 'Read a and b with cin >> a >> b;, print a+b, a-b, a*b, and convert one operand to double for quotient.',
     explanation: 'Using a double operand or * 1.0 preserves decimals during division alongside +, -, and *.'
   },
+  {
+    id: 'l3_p6',
+    level: 3,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'predict',
+    prompt: 'Predict the exact output mixing integer division, decimal division, and modulus:',
+    code: 'int x = 9;\ncout << x / 2 << " " << x / 2.0 << " " << x % 4;',
+    output: '4 4.5 1',
+    hint: '9 / 2 drops decimals, 9 / 2.0 keeps decimals, and 9 % 4 gives the remainder.',
+    explanation: '9 / 2 = 4, 9 / 2.0 = 4.5, and 9 % 4 = 1 (remainder of 9 divided by 4).'
+  },
 
   // ================= LEVEL 4: Conditional Statements (if, if-else, else-if) =================
   {
@@ -258,6 +293,17 @@ const PROBLEMS = [
     must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '\\bif\\s*\\(', 'else\\s+if\\s*\\(', '\\belse\\b', 'cout\\s*<<'],
     hint: 'Check if (a > b), then else if (b > a), then else for when they are equal.',
     explanation: 'A 3-branch else-if ladder handles a > b, b > a, and the equality tie cleanly.'
+  },
+  {
+    id: 'l4_p6',
+    level: 4,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'write',
+    prompt: 'Write a complete C++ program that reads two subject marks a and b via cin and uses logical AND (&&) to print "Pass" only if BOTH marks are >= 40, otherwise "Fail".',
+    must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '&&', '>=\\s*40', '\\belse\\b', 'cout\\s*<<'],
+    hint: 'Use if (a >= 40 && b >= 40) { cout << "Pass"; } else { cout << "Fail"; }.',
+    explanation: 'Logical AND (&&) requires both conditions to be true before printing "Pass".'
   },
 
   // ================= LEVEL 5: Introduction to FOR Loops =================
@@ -321,6 +367,18 @@ const PROBLEMS = [
     hint: 'Use for (int i = 1; i <= 10; i++) { cout << ... << endl; }.',
     explanation: 'for (int i = 1; i <= 10; i++) repeats cleanly from 1 to 10.'
   },
+  {
+    id: 'l5_p6',
+    level: 5,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'predict',
+    prompt: 'Trace the accumulator s step by step and write the final printed number:',
+    code: 'int s = 0;\nfor (int i = 1; i <= 4; i++) {\n    s = s + i * 2;\n}\ncout << s;',
+    output: '20',
+    hint: 'Add 2, then 4, then 6, then 8 into s.',
+    explanation: 's becomes 0 + 2 + 4 + 6 + 8 = 20.'
+  },
 
   // ================= LEVEL 6: Simple Programs Using Loops =================
   {
@@ -381,6 +439,17 @@ const PROBLEMS = [
     must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', 'sum\\s*=\\s*0', '\\bfor\\s*\\(', 'sum\\s*=', 'cout\\s*<<'],
     hint: 'Start sum = 0 before the loop, read n, loop i = 1..n adding sum = sum + i;, then print sum.',
     explanation: 'Initializing sum = 0 and adding i in a loop 1..N computes the total reliably for any N.'
+  },
+  {
+    id: 'l6_p6',
+    level: 6,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'write',
+    prompt: 'Write a complete C++ program that reads N via cin, counts how many even numbers exist from 1 to N using a for loop and if (i % 2 == 0), and prints the count.',
+    must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '\\bfor\\s*\\(', '%\\s*2', 'cout\\s*<<'],
+    hint: 'Initialize int count = 0;, loop i = 1..n, and increment count++ whenever i % 2 == 0.',
+    explanation: 'Combining a counter initialized to 0 with i % 2 == 0 counts every even value in 1..N.'
   },
 
   // ================= LEVEL 7: Basic Number Patterns =================
@@ -443,6 +512,18 @@ const PROBLEMS = [
     hint: 'Outer loop row = 1..4; inner loop col = 1..row printing col << " "; followed by cout << endl;.',
     explanation: 'Nested loops with inner bound <= outer counter create row-by-row counting triangles.'
   },
+  {
+    id: 'l7_p6',
+    level: 7,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'predict',
+    prompt: 'Trace this inverted number triangle and write the exact 3 lines of output:',
+    code: 'for (int r = 3; r >= 1; r--) {\n    for (int c = 1; c <= r; c++) {\n        cout << c;\n    }\n    cout << endl;\n}',
+    output: '123\n12\n1',
+    hint: 'Row 1 has r=3 (prints 123), row 2 has r=2, row 3 has r=1.',
+    explanation: 'Outer loop counts 3 down to 1 while inner loop prints 1..r on each line.'
+  },
 
   // ================= LEVEL 8: Basic Star Patterns =================
   {
@@ -504,6 +585,17 @@ const PROBLEMS = [
     must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'for\\s*\\([^)]*\\)[\\s\\S]*for\\s*\\([^)]*\\)', '\\*', 'cout\\s*<<', 'endl|\\\\n'],
     hint: 'Use an outer loop for rows and inner loop(s) for spaces/stars ending each row with cout << endl;.',
     explanation: 'Nested loops control row count in the outer loop and star/space count per line inside.'
+  },
+  {
+    id: 'l8_p6',
+    level: 8,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'write',
+    prompt: 'Write a complete C++ program using nested for loops to print an inverted 4-row star triangle (**** / *** / ** / *).',
+    must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'for\\s*\\([^)]*\\)[\\s\\S]*for\\s*\\([^)]*\\)', '\\*', 'cout\\s*<<', 'endl|\\\\n'],
+    hint: 'Outer loop r = 4 down to 1 (r--), inner loop c = 1 to r printing "*".',
+    explanation: 'Counting the outer loop down from 4 to 1 shrinks each row by one star.'
   },
 
   // ================= LEVEL 9: Logical Thinking & Problem-Solving =================
@@ -574,6 +666,18 @@ const PROBLEMS = [
     hint: 'Loop i from 1 to n, increment factors when n % i == 0, then check if (factors == 2).',
     explanation: 'Counting exact divisors handles edge cases like n = 1 cleanly because 1 has only 1 factor, not 2.'
   },
+  {
+    id: 'l9_p6',
+    level: 9,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'predict',
+    prompt: 'Trace this digit-sum algorithm carefully and write the final output:',
+    code: 'int n = 253, s = 0;\nfor (; n > 0; n = n / 10) {\n    s = s + (n % 10);\n}\ncout << s;',
+    output: '10',
+    hint: 'Extract last digits one by one: 3, then 5, then 2.',
+    explanation: 'n % 10 extracts 3 + 5 + 2 = 10 as n shrinks 253 -> 25 -> 2 -> 0.'
+  },
 
   // ================= LEVEL 10: Revision, Debugging & Program Explanation =================
   {
@@ -638,6 +742,17 @@ const PROBLEMS = [
     must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '\\bfor\\s*\\(', 'cout\\s*<<', 'return\\s+0\\s*;'],
     hint: 'Use a for loop with cin >> n;, update counter or product inside { }, and print the answer with cout.',
     explanation: 'Combining input, a well-bounded for loop, and clean output shows complete mastery of beginner C++!'
+  },
+  {
+    id: 'l10_p6',
+    level: 10,
+    number: 6,
+    difficulty: 'Difficult',
+    type: 'write',
+    prompt: 'Write a complete C++ program that reads a positive integer n via cin and reverses its digits (e.g. 123 becomes 321) using % 10 and / 10 inside a for loop.',
+    must: ['#include\\s*<iostream>', 'int\\s+main\\s*\\(', 'cin\\s*>>', '\\bfor\\s*\\(', '%\\s*10', '/\\s*10', 'cout\\s*<<'],
+    hint: 'Initialize int rev = 0; and loop while n > 0: rev = rev * 10 + (n % 10); and n = n / 10;.',
+    explanation: 'Shifting rev by * 10 and appending n % 10 reverses any positive integer.'
   }
 ];
 
