@@ -994,7 +994,7 @@ test('Multi-cohort support: create cohorts, assign students, independent lecture
   }
 });
 
-test('Netlify adapter: Upstash Redis store hydrate/flush and serverless handler work cleanly', async () => {
+test('Netlify adapter: Upstash Redis per-entity atomic pipeline hydrate/flush works cleanly', async () => {
   const storeMod = require('../src/store');
   const netlifyFn = require('../netlify/functions/api');
   assert.equal(typeof netlifyFn.handler, 'function');
@@ -1005,24 +1005,41 @@ test('Netlify adapter: Upstash Redis store hydrate/flush and serverless handler 
   process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
   storeMod.resetRemoteCacheForTest();
 
-  let savedBody = null;
+  const kv = new Map();
+  const hashes = new Map();
+  const recordedPipelines = [];
+
   const mockFetch = async (url, opts = {}) => {
-    if (url.includes('/get/')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ result: savedBody })
-      };
-    }
-    if (url.includes('/set/')) {
-      savedBody = opts.body;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ result: 'OK' })
-      };
-    }
-    throw new Error(`Unexpected URL: ${url}`);
+    assert.ok(url.endsWith('/pipeline'));
+    const cmds = JSON.parse(opts.body);
+    recordedPipelines.push(cmds);
+    const results = cmds.map((cmd) => {
+      const [op, key, field, val] = cmd;
+      if (op === 'GET') return { result: kv.get(key) ?? null };
+      if (op === 'SET') { kv.set(key, field); return { result: 'OK' }; }
+      if (op === 'HGETALL') {
+        const h = hashes.get(key);
+        if (!h) return { result: [] };
+        const flat = [];
+        for (const [k, v] of h.entries()) flat.push(k, v);
+        return { result: flat };
+      }
+      if (op === 'HSET') {
+        if (!hashes.has(key)) hashes.set(key, new Map());
+        hashes.get(key).set(field, val);
+        return { result: 1 };
+      }
+      if (op === 'HDEL') {
+        if (hashes.has(key)) hashes.get(key).delete(field);
+        return { result: 1 };
+      }
+      throw new Error(`Unsupported mock Redis op: ${op}`);
+    });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => results
+    };
   };
 
   try {
@@ -1030,14 +1047,39 @@ test('Netlify adapter: Upstash Redis store hydrate/flush and serverless handler 
     await storeMod.hydrateStoreFromRemote(mockFetch);
     assert.equal(storeMod.readStore(), null);
 
-    storeMod.ensureStore(() => ({ cohort: { name: 'Test' }, users: [], students: {}, sessions: {} }));
+    storeMod.ensureStore(() => ({
+      cohort: { name: 'Test', currentDay: 1, completedLectures: [1], levelOverrides: {} },
+      cohorts: [{ id: 'cohort_default', name: 'Test', code: 'A', currentDay: 1, completedLectures: [1], levelOverrides: {} }],
+      course: { levels: [], interviewCriteria: [] },
+      problems: [],
+      users: [{ id: 'stuA', name: 'A', email: 'a@gmail.com', role: 'student' }],
+      students: {
+        stuA: { id: 'stuA', name: 'A', email: 'a@gmail.com', problemProgress: {} },
+        stuB: { id: 'stuB', name: 'B', email: 'b@gmail.com', problemProgress: {} }
+      },
+      sessions: {}
+    }));
     const flushed = await storeMod.flushStoreToRemote(mockFetch);
     assert.equal(flushed, true);
-    assert.ok(savedBody && savedBody.includes('Test'));
+
+    // Mutate ONLY stuA and verify flush emits ONLY HSET tb:students stuA (zero overwrite on stuB!)
+    recordedPipelines.length = 0;
+    storeMod.mutateStore((s) => {
+      s.students.stuA.problemProgress.l1_p1 = { status: 'correct' };
+    });
+    const flushedDiff = await storeMod.flushStoreToRemote(mockFetch);
+    assert.equal(flushedDiff, true);
+    assert.equal(recordedPipelines.length, 1);
+    assert.equal(recordedPipelines[0].length, 1);
+    assert.equal(recordedPipelines[0][0][0], 'HSET');
+    assert.equal(recordedPipelines[0][0][1], 'tb:students');
+    assert.equal(recordedPipelines[0][0][2], 'stuA');
 
     storeMod.resetRemoteCacheForTest();
     const rehydrated = await storeMod.hydrateStoreFromRemote(mockFetch);
     assert.equal(rehydrated.cohort.name, 'Test');
+    assert.equal(rehydrated.students.stuA.problemProgress.l1_p1.status, 'correct');
+    assert.equal(rehydrated.students.stuB.name, 'B');
   } finally {
     storeMod.resetRemoteCacheForTest();
     if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;

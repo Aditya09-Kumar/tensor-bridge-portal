@@ -2,9 +2,15 @@ const fs = require('fs');
 const path = require('path');
 const { PROBLEMS } = require('./problems');
 
-const REMOTE_STORE_KEY = process.env.UPSTASH_STORE_KEY || 'tensor_bridge_portal_store_v1';
+const LEGACY_STORE_KEY = process.env.UPSTASH_STORE_KEY || 'tensor_bridge_portal_store_v1';
+const REDIS_META_KEY = 'tb:meta';
+const REDIS_USERS_KEY = 'tb:users';
+const REDIS_STUDENTS_KEY = 'tb:students';
+const REDIS_SESSIONS_KEY = 'tb:sessions';
+
 let remoteCache = null;
 let remoteDirty = false;
+let remoteSnapshot = null;
 
 function isRemoteStoreConfigured() {
   return Boolean(
@@ -18,45 +24,207 @@ function isRemoteStoreConfigured() {
 function resetRemoteCacheForTest() {
   remoteCache = null;
   remoteDirty = false;
+  remoteSnapshot = null;
+}
+
+function parseRedisHashResult(raw) {
+  const out = {};
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      out[String(raw[i])] = raw[i + 1];
+    }
+    return out;
+  }
+  if (typeof raw === 'object') {
+    return raw;
+  }
+  return out;
+}
+
+function serializeMeta(data) {
+  return JSON.stringify({
+    cohort: data.cohort,
+    cohorts: data.cohorts,
+    course: data.course,
+    problems: data.problems
+  });
+}
+
+function createSnapshot(data) {
+  const users = new Map();
+  for (const u of data.users || []) {
+    if (u && u.id) users.set(u.id, JSON.stringify(u));
+  }
+  const students = new Map();
+  for (const [id, stu] of Object.entries(data.students || {})) {
+    students.set(id, JSON.stringify(stu));
+  }
+  const sessions = new Map();
+  for (const [tok, sess] of Object.entries(data.sessions || {})) {
+    sessions.set(tok, JSON.stringify(sess));
+  }
+  return {
+    meta: serializeMeta(data),
+    users,
+    students,
+    sessions
+  };
+}
+
+async function runUpstashPipeline(commands, fetchImpl = fetch) {
+  const baseUrl = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
+  const res = await fetchImpl(`${baseUrl}/pipeline`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(commands)
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash Redis pipeline failed (${res.status})`);
+  }
+  return res.json();
 }
 
 async function hydrateStoreFromRemote(fetchImpl = fetch) {
   if (!isRemoteStoreConfigured()) return null;
-  const baseUrl = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
-  const res = await fetchImpl(`${baseUrl}/get/${encodeURIComponent(REMOTE_STORE_KEY)}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-  if (!res.ok) {
-    throw new Error(`Upstash Redis read failed (${res.status})`);
-  }
-  const payload = await res.json();
-  if (payload && typeof payload.result === 'string' && payload.result.length > 0) {
-    remoteCache = JSON.parse(payload.result);
+
+  const results = await runUpstashPipeline(
+    [
+      ['GET', REDIS_META_KEY],
+      ['HGETALL', REDIS_USERS_KEY],
+      ['HGETALL', REDIS_STUDENTS_KEY],
+      ['HGETALL', REDIS_SESSIONS_KEY],
+      ['GET', LEGACY_STORE_KEY]
+    ],
+    fetchImpl
+  );
+
+  const metaRaw = results[0] && results[0].result;
+  const usersRaw = parseRedisHashResult(results[1] && results[1].result);
+  const studentsRaw = parseRedisHashResult(results[2] && results[2].result);
+  const sessionsRaw = parseRedisHashResult(results[3] && results[3].result);
+  const legacyRaw = results[4] && results[4].result;
+
+  if (typeof metaRaw === 'string' && metaRaw.length > 0) {
+    const meta = JSON.parse(metaRaw);
+    const users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
+    const students = {};
+    for (const [id, v] of Object.entries(studentsRaw)) {
+      students[id] = typeof v === 'string' ? JSON.parse(v) : v;
+    }
+    const sessions = {};
+    for (const [tok, v] of Object.entries(sessionsRaw)) {
+      sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
+    }
+    remoteCache = {
+      cohort: meta.cohort,
+      cohorts: meta.cohorts,
+      course: meta.course,
+      problems: meta.problems,
+      users,
+      students,
+      sessions
+    };
+    remoteSnapshot = createSnapshot(remoteCache);
     remoteDirty = false;
-  } else {
-    remoteCache = null;
+    return remoteCache;
   }
-  return remoteCache;
+
+  // Seamless one-time migration from legacy single-key JSON store if present
+  if (typeof legacyRaw === 'string' && legacyRaw.length > 0) {
+    remoteCache = JSON.parse(legacyRaw);
+    remoteSnapshot = {
+      meta: null,
+      users: new Map(),
+      students: new Map(),
+      sessions: new Map()
+    };
+    remoteDirty = true;
+    return remoteCache;
+  }
+
+  remoteCache = null;
+  remoteSnapshot = {
+    meta: null,
+    users: new Map(),
+    students: new Map(),
+    sessions: new Map()
+  };
+  remoteDirty = false;
+  return null;
 }
 
 async function flushStoreToRemote(fetchImpl = fetch) {
   if (!isRemoteStoreConfigured() || !remoteDirty || !remoteCache) return false;
-  const baseUrl = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
-  const res = await fetchImpl(`${baseUrl}/set/${encodeURIComponent(REMOTE_STORE_KEY)}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'text/plain; charset=utf-8'
-    },
-    body: JSON.stringify(remoteCache)
-  });
-  if (!res.ok) {
-    throw new Error(`Upstash Redis write failed (${res.status})`);
+  const prev = remoteSnapshot || {
+    meta: null,
+    users: new Map(),
+    students: new Map(),
+    sessions: new Map()
+  };
+
+  const commands = [];
+  const nextMeta = serializeMeta(remoteCache);
+  if (nextMeta !== prev.meta) {
+    commands.push(['SET', REDIS_META_KEY, nextMeta]);
   }
+
+  // Diff users hash
+  const nextUsersMap = new Map();
+  for (const u of remoteCache.users || []) {
+    if (!u || !u.id) continue;
+    const serialized = JSON.stringify(u);
+    nextUsersMap.set(u.id, serialized);
+    if (prev.users.get(u.id) !== serialized) {
+      commands.push(['HSET', REDIS_USERS_KEY, u.id, serialized]);
+    }
+  }
+  for (const oldId of prev.users.keys()) {
+    if (!nextUsersMap.has(oldId)) {
+      commands.push(['HDEL', REDIS_USERS_KEY, oldId]);
+    }
+  }
+
+  // Diff students hash (each student updates only their own field!)
+  const nextStudentsMap = new Map();
+  for (const [id, stu] of Object.entries(remoteCache.students || {})) {
+    const serialized = JSON.stringify(stu);
+    nextStudentsMap.set(id, serialized);
+    if (prev.students.get(id) !== serialized) {
+      commands.push(['HSET', REDIS_STUDENTS_KEY, id, serialized]);
+    }
+  }
+  for (const oldId of prev.students.keys()) {
+    if (!nextStudentsMap.has(oldId)) {
+      commands.push(['HDEL', REDIS_STUDENTS_KEY, oldId]);
+    }
+  }
+
+  // Diff sessions hash (each login/logout updates only its own token!)
+  const nextSessionsMap = new Map();
+  for (const [tok, sess] of Object.entries(remoteCache.sessions || {})) {
+    const serialized = JSON.stringify(sess);
+    nextSessionsMap.set(tok, serialized);
+    if (prev.sessions.get(tok) !== serialized) {
+      commands.push(['HSET', REDIS_SESSIONS_KEY, tok, serialized]);
+    }
+  }
+  for (const oldTok of prev.sessions.keys()) {
+    if (!nextSessionsMap.has(oldTok)) {
+      commands.push(['HDEL', REDIS_SESSIONS_KEY, oldTok]);
+    }
+  }
+
+  if (commands.length > 0) {
+    await runUpstashPipeline(commands, fetchImpl);
+  }
+  remoteSnapshot = createSnapshot(remoteCache);
   remoteDirty = false;
-  return true;
+  return commands.length > 0;
 }
 
 function getStorePath() {
