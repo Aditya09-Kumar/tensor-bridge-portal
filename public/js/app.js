@@ -333,27 +333,48 @@
           }
         }
 
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const prevBtnText = submitBtn ? submitBtn.textContent : '';
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Checking…';
+        }
         try {
           const res = await api.submitProblem(state.user.id, problemId, answer);
           state.studentData = { cohort: res.cohort, student: res.student, progress: res.progress };
 
           if (res.correct) {
-            state.studentLevelPayload = await api.getStudentLevel(
-              state.user.id,
-              res.problem.level
-            );
+            if (state.studentLevelPayload && state.studentLevelPayload.level.level === res.problem.level) {
+              const updatedLvlProg = (res.progress.levels || []).find(
+                (l) => l.level === res.problem.level
+              );
+              if (updatedLvlProg) {
+                state.studentLevelPayload.levelProgress = updatedLvlProg;
+              }
+              state.studentLevelPayload.problems = (state.studentLevelPayload.problems || []).map((p) =>
+                p.id === problemId ? { ...p, ...res.problem } : p
+              );
+            }
             let msg = `Correct! +${res.xpDelta} XP`;
             if (res.levelCompletedNow) msg += ` · Level ${res.problem.level} Complete!`;
             if (res.nextLevelUnlockedNow) msg += ` · Level ${res.problem.level + 1} Unlocked!`;
             api.showToast(msg);
             renderRoute(false);
           } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = prevBtnText || 'Check Answer';
+            }
             const fb = document.getElementById(`feedback_${problemId}`);
             if (fb) {
               fb.innerHTML = `<div class="callout callout-error"><strong>Try again (${res.problem.attempts} tries):</strong> ${api.escapeHtml(res.note)}</div>`;
             }
           }
         } catch (err) {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = prevBtnText || 'Check Answer';
+          }
           api.showToast(err.message, true);
         }
       });
@@ -362,15 +383,18 @@
     document.querySelectorAll('[data-hint-problem]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const problemId = btn.getAttribute('data-hint-problem');
+        btn.disabled = true;
         try {
           const res = await api.requestHint(state.user.id, problemId);
           state.studentData = { cohort: res.cohort, student: res.student, progress: res.progress };
-          state.studentLevelPayload = await api.getStudentLevel(
-            state.user.id,
-            res.problem.level
-          );
+          if (state.studentLevelPayload && state.studentLevelPayload.level.level === res.problem.level) {
+            state.studentLevelPayload.problems = (state.studentLevelPayload.problems || []).map((p) =>
+              p.id === problemId ? { ...p, ...res.problem } : p
+            );
+          }
           renderRoute(false);
         } catch (err) {
+          btn.disabled = false;
           api.showToast(err.message, true);
         }
       });
