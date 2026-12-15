@@ -60,9 +60,13 @@ async function flushStoreToRemote(fetchImpl = fetch) {
 }
 
 function getStorePath() {
-  return process.env.STORE_PATH
-    ? path.resolve(process.env.STORE_PATH)
-    : path.join(__dirname, '..', 'data', 'store.json');
+  if (process.env.STORE_PATH) {
+    return path.resolve(process.env.STORE_PATH);
+  }
+  if (process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join('/tmp', 'tensor-bridge-store.json');
+  }
+  return path.join(__dirname, '..', 'data', 'store.json');
 }
 
 function readStore() {
