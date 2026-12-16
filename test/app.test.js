@@ -1060,7 +1060,7 @@ test('Netlify adapter: Upstash Redis per-entity atomic pipeline hydrate/flush wo
       cohort: { name: 'Test', currentDay: 1, completedLectures: [1], levelOverrides: {} },
       cohorts: [{ id: 'cohort_default', name: 'Test', code: 'A', currentDay: 1, completedLectures: [1], levelOverrides: {} }],
       course: { levels: [], interviewCriteria: [] },
-      problems: [],
+      problems: [{ id: 'p1' }],
       users: [{ id: 'stuA', name: 'A', email: 'a@gmail.com', role: 'student' }],
       students: {
         stuA: { id: 'stuA', name: 'A', email: 'a@gmail.com', problemProgress: {} },
@@ -1096,11 +1096,141 @@ test('Netlify adapter: Upstash Redis per-entity atomic pipeline hydrate/flush wo
     assert.equal(stuScoped.students.stuA.problemProgress.l1_p1.status, 'correct');
     assert.equal(stuScoped.students.stuB, undefined);
     assert.equal(recordedPipelines[0].some((c) => c[0] === 'GET' && c[1] === 'tb:meta'), false);
+
+    // Cold-start auth-scoped hydration: ensureStore must NOT wipe existing students,
+    // and newly registered users MUST flush to tb:users and tb:students.
+    storeMod.resetRemoteCacheForTest();
+    await storeMod.hydrateStoreFromRemote(mockFetch, { scope: 'auth' });
+    storeMod.ensureStore(() => ({
+      cohort: { name: 'Test', currentDay: 1, completedLectures: [1], levelOverrides: {} },
+      cohorts: [{ id: 'cohort_default', name: 'Test', code: 'A', currentDay: 1, completedLectures: [1], levelOverrides: {} }],
+      course: { levels: [], interviewCriteria: [] },
+      problems: [],
+      users: [],
+      students: {},
+      sessions: {}
+    }));
+    recordedPipelines.length = 0;
+    const authColdFlushed = await storeMod.flushStoreToRemote(mockFetch);
+    assert.equal(authColdFlushed, false, 'ensureStore in auth scope must not mark blank student records dirty');
+    assert.deepEqual(storeMod.readStore().students, {});
+
+    storeMod.mutateStore((s) => {
+      s.users.push({
+        id: 'stuC',
+        name: 'C',
+        email: 'c@university.edu',
+        role: 'student',
+        emailVerified: false
+      });
+      s.students.stuC = storeMod.createBlankStudentRecord({ id: 'stuC', name: 'C', email: 'c@university.edu' });
+    });
+    const authRegFlushed = await storeMod.flushStoreToRemote(mockFetch);
+    assert.equal(authRegFlushed, true);
+    assert.equal(
+      recordedPipelines.some((cmds) => cmds.some((c) => c[0] === 'HSET' && c[1] === 'tb:users' && c[2] === 'stuC')),
+      true,
+      'auth scope must flush newly registered user to tb:users'
+    );
+    assert.equal(
+      recordedPipelines.some((cmds) => cmds.some((c) => c[0] === 'HSET' && c[1] === 'tb:students' && c[2] === 'stuC')),
+      true,
+      'auth scope must flush newly registered student to tb:students'
+    );
+
+    // Rehydrate and verify stuB progress is intact and stuC persists & can verify email in auth scope
+    storeMod.resetRemoteCacheForTest();
+    await storeMod.hydrateStoreFromRemote(mockFetch, { scope: 'auth' });
+    const pendingC = storeMod.readStore().users.find((u) => u.id === 'stuC');
+    assert.ok(pendingC, 'stuC must persist in tb:users after registration');
+    assert.equal(pendingC.emailVerified, false);
+
+    storeMod.mutateStore((s) => {
+      const target = s.users.find((u) => u.id === 'stuC');
+      target.emailVerified = true;
+    });
+    await storeMod.flushStoreToRemote(mockFetch);
+
+    storeMod.resetRemoteCacheForTest();
+    const fullAfterAuth = await storeMod.hydrateStoreFromRemote(mockFetch);
+    assert.equal(fullAfterAuth.users.find((u) => u.id === 'stuC').emailVerified, true);
+    assert.equal(fullAfterAuth.students.stuA.problemProgress.l1_p1.status, 'correct');
+    assert.equal(fullAfterAuth.students.stuB.name, 'B');
   } finally {
     storeMod.resetRemoteCacheForTest();
     if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
     else delete process.env.UPSTASH_REDIS_REST_URL;
     if (prevTok !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
     else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+});
+
+test('hasValidMxRecord accepts MX-only student domains without A records and rejects nonexistent/null-MX domains', async () => {
+  const { hasValidMxRecord } = require('../src/auth');
+  const prevSkip = process.env.SKIP_MX_CHECK;
+  delete process.env.SKIP_MX_CHECK;
+
+  try {
+    // Domain with MX records but no A/AAAA record (common for university student subdomains)
+    const mxOnlyValid = await hasValidMxRecord('student@vitstudent.ac.in', {
+      resolveMx: async () => [{ exchange: 'aspmx.l.google.com', priority: 1 }],
+      lookup: async () => {
+        const err = new Error('ENODATA');
+        err.code = 'ENODATA';
+        throw err;
+      }
+    });
+    assert.equal(mxOnlyValid, true);
+
+    // Domain with no MX (ENODATA) but valid A record fallback
+    const aFallbackValid = await hasValidMxRecord('student@campus.edu', {
+      resolveMx: async () => {
+        const err = new Error('ENODATA');
+        err.code = 'ENODATA';
+        throw err;
+      },
+      lookup: async () => ({ address: '93.184.216.34', family: 4 })
+    });
+    assert.equal(aFallbackValid, true);
+
+    // Nonexistent domain (ENOTFOUND)
+    const missingDomain = await hasValidMxRecord('student@does-not-exist-xyz123.edu', {
+      resolveMx: async () => {
+        const err = new Error('ENOTFOUND');
+        err.code = 'ENOTFOUND';
+        throw err;
+      },
+      lookup: async () => {
+        const err = new Error('ENOTFOUND');
+        err.code = 'ENOTFOUND';
+        throw err;
+      }
+    });
+    assert.equal(missingDomain, false);
+
+    // RFC 7505 Null MX (exchange '.')
+    const nullMx = await hasValidMxRecord('student@no-mail.org', {
+      resolveMx: async () => [{ exchange: '.', priority: 0 }],
+      lookup: async () => ({ address: '93.184.216.34', family: 4 })
+    });
+    assert.equal(nullMx, false);
+
+    // Transient DNS timeout should not block valid student registration
+    const transientTimeout = await hasValidMxRecord('student@slow-dns.edu', {
+      resolveMx: async () => {
+        const err = new Error('ETIMEOUT');
+        err.code = 'ETIMEOUT';
+        throw err;
+      },
+      lookup: async () => {
+        const err = new Error('ETIMEOUT');
+        err.code = 'ETIMEOUT';
+        throw err;
+      }
+    });
+    assert.equal(transientTimeout, true);
+  } finally {
+    if (prevSkip !== undefined) process.env.SKIP_MX_CHECK = prevSkip;
+    else delete process.env.SKIP_MX_CHECK;
   }
 });

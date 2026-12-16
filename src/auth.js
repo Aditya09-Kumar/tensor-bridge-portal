@@ -29,7 +29,7 @@ function isValidRealEmail(email) {
   }
   const [localPart, domain] = trimmed.split('@');
   if (!localPart || localPart.startsWith('.') || localPart.endsWith('.')) return false;
-  if (!domain || !/\.[a-z]{2,}$/.test(domain)) return false;
+  if (!domain || !/(?:\.[a-z]{2,}|\.xn--[a-z0-9-]+)$/.test(domain)) return false;
   if (
     BLOCKED_EMAIL_DOMAINS.has(domain) ||
     domain.endsWith('.local') ||
@@ -43,33 +43,54 @@ function isValidRealEmail(email) {
   return true;
 }
 
-async function hasValidMxRecord(email) {
+async function hasValidMxRecord(email, dnsImpl = null) {
   if (process.env.SKIP_MX_CHECK === 'true') return true;
   if (!isValidRealEmail(email)) return false;
   const domain = email.trim().toLowerCase().split('@')[1];
-  const withTimeout = (promise, ms = 1500) =>
+  const withTimeout = (promise, ms = 3000) =>
     Promise.race([
       promise,
       new Promise((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), ms))
     ]);
 
-  const resolver = new dns.Resolver({ timeout: 700, tries: 1 });
-  const [lookupRes, mxRes] = await Promise.allSettled([
-    withTimeout(dns.lookup(domain), 1500),
-    resolver.resolveMx(domain)
-  ]);
+  const resolveMx =
+    dnsImpl && typeof dnsImpl.resolveMx === 'function'
+      ? (d) => dnsImpl.resolveMx(d)
+      : (d) => new dns.Resolver({ timeout: 2500, tries: 2 }).resolveMx(d);
+  const lookupDomain =
+    dnsImpl && typeof dnsImpl.lookup === 'function'
+      ? (d) => dnsImpl.lookup(d)
+      : (d) => dns.lookup(d);
 
-  if (lookupRes.status !== 'fulfilled' || !lookupRes.value || !lookupRes.value.address) {
-    return false;
+  // Per RFC 5321, check MX records first; an email domain does not need an A/AAAA record when MX exists.
+  try {
+    const mxRecords = await withTimeout(resolveMx(domain), 3500);
+    if (Array.isArray(mxRecords) && mxRecords.length > 0) {
+      return mxRecords.some(
+        (r) => r && typeof r.exchange === 'string' && r.exchange.trim() && r.exchange.trim() !== '.'
+      );
+    }
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'ENOTFOUND') {
+      return false;
+    }
+    if (code !== 'ENODATA') {
+      return true;
+    }
   }
-  if (mxRes.status === 'fulfilled') {
-    return Array.isArray(mxRes.value) && mxRes.value.some((r) => r && r.exchange);
+
+  // RFC 5321 §5.1 fallback: domain exists with no MX records; check implicit A/AAAA record.
+  try {
+    const lookupRes = await withTimeout(lookupDomain(domain), 2500);
+    return Boolean(lookupRes && lookupRes.address);
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'ENOTFOUND' || code === 'ENODATA') {
+      return false;
+    }
+    return true;
   }
-  const err = mxRes.reason;
-  if (err && (err.code === 'ENOTFOUND' || err.code === 'ENODATA')) {
-    return false;
-  }
-  return true;
 }
 
 function isPrimaryTeacher(user) {

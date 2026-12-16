@@ -12,7 +12,11 @@ const REDIS_SESSIONS_KEY = 'tb:sessions';
 let remoteCache = null;
 let remoteDirty = false;
 let remoteSnapshot = null;
-let remotePartialMode = false;
+let remoteHydrated = {
+  users: false,
+  students: false,
+  sessions: false
+};
 let cachedMetaVer = null;
 let cachedMetaObj = null;
 
@@ -29,7 +33,11 @@ function resetRemoteCacheForTest() {
   remoteCache = null;
   remoteDirty = false;
   remoteSnapshot = null;
-  remotePartialMode = false;
+  remoteHydrated = {
+    users: false,
+    students: false,
+    sessions: false
+  };
   cachedMetaVer = null;
   cachedMetaObj = null;
 }
@@ -177,7 +185,11 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
           sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
         }
       }
-      remotePartialMode = true;
+      remoteHydrated = {
+        users: true,
+        students: false,
+        sessions: !sessionToken
+      };
     } else if (scope === 'auth') {
       const usersRaw = parseRedisHashResult(results[idx++]?.result);
       users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
@@ -192,9 +204,17 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
           sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
         }
       }
-      remotePartialMode = true;
+      remoteHydrated = {
+        users: true,
+        students: false,
+        sessions: !sessionToken
+      };
     } else if (scope === 'course') {
-      remotePartialMode = true;
+      remoteHydrated = {
+        users: false,
+        students: false,
+        sessions: false
+      };
     } else {
       const usersRaw = parseRedisHashResult(results[idx++]?.result);
       const studentsRaw = parseRedisHashResult(results[idx++]?.result);
@@ -206,7 +226,11 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
       for (const [tok, v] of Object.entries(sessionsRaw)) {
         sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
       }
-      remotePartialMode = false;
+      remoteHydrated = {
+        users: true,
+        students: true,
+        sessions: true
+      };
     }
 
     remoteCache = {
@@ -226,7 +250,11 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
   // Seamless one-time migration from legacy single-key JSON store if present
   if (typeof legacyRaw === 'string' && legacyRaw.length > 0) {
     remoteCache = JSON.parse(legacyRaw);
-    remotePartialMode = false;
+    remoteHydrated = {
+      users: true,
+      students: true,
+      sessions: true
+    };
     remoteSnapshot = {
       meta: null,
       users: new Map(),
@@ -238,7 +266,11 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
   }
 
   remoteCache = null;
-  remotePartialMode = false;
+  remoteHydrated = {
+    users: true,
+    students: true,
+    sessions: true
+  };
   remoteSnapshot = {
     meta: null,
     users: new Map(),
@@ -247,6 +279,25 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
   };
   remoteDirty = false;
   return null;
+}
+
+function diffHashEntries(commands, hashKey, entries, prevMap, allowDeletes) {
+  const nextKeys = new Set();
+  for (const [key, val] of entries) {
+    if (!key) continue;
+    const serialized = JSON.stringify(val);
+    nextKeys.add(key);
+    if (prevMap.get(key) !== serialized) {
+      commands.push(['HSET', hashKey, key, serialized]);
+    }
+  }
+  if (allowDeletes) {
+    for (const oldKey of prevMap.keys()) {
+      if (!nextKeys.has(oldKey)) {
+        commands.push(['HDEL', hashKey, oldKey]);
+      }
+    }
+  }
 }
 
 async function flushStoreToRemote(fetchImpl = fetch) {
@@ -267,57 +318,22 @@ async function flushStoreToRemote(fetchImpl = fetch) {
     cachedMetaVer = String((Number(cachedMetaVer) || 0) + 1);
   }
 
-  if (!remotePartialMode) {
-    // Diff users hash
-    const nextUsersMap = new Map();
-    for (const u of remoteCache.users || []) {
-      if (!u || !u.id) continue;
-      const serialized = JSON.stringify(u);
-      nextUsersMap.set(u.id, serialized);
-      if (prev.users.get(u.id) !== serialized) {
-        commands.push(['HSET', REDIS_USERS_KEY, u.id, serialized]);
-      }
-    }
-    for (const oldId of prev.users.keys()) {
-      if (!nextUsersMap.has(oldId)) {
-        commands.push(['HDEL', REDIS_USERS_KEY, oldId]);
-      }
-    }
-  }
-
-  // Diff students hash (each student updates only their own field!)
-  const nextStudentsMap = new Map();
-  for (const [id, stu] of Object.entries(remoteCache.students || {})) {
-    const serialized = JSON.stringify(stu);
-    nextStudentsMap.set(id, serialized);
-    if (prev.students.get(id) !== serialized) {
-      commands.push(['HSET', REDIS_STUDENTS_KEY, id, serialized]);
-    }
-  }
-  if (!remotePartialMode) {
-    for (const oldId of prev.students.keys()) {
-      if (!nextStudentsMap.has(oldId)) {
-        commands.push(['HDEL', REDIS_STUDENTS_KEY, oldId]);
-      }
-    }
-  }
-
-  // Diff sessions hash (each login/logout updates only its own token!)
-  const nextSessionsMap = new Map();
-  for (const [tok, sess] of Object.entries(remoteCache.sessions || {})) {
-    const serialized = JSON.stringify(sess);
-    nextSessionsMap.set(tok, serialized);
-    if (prev.sessions.get(tok) !== serialized) {
-      commands.push(['HSET', REDIS_SESSIONS_KEY, tok, serialized]);
-    }
-  }
-  if (!remotePartialMode) {
-    for (const oldTok of prev.sessions.keys()) {
-      if (!nextSessionsMap.has(oldTok)) {
-        commands.push(['HDEL', REDIS_SESSIONS_KEY, oldTok]);
-      }
-    }
-  }
+  const userEntries = (remoteCache.users || []).filter((u) => u && u.id).map((u) => [u.id, u]);
+  diffHashEntries(commands, REDIS_USERS_KEY, userEntries, prev.users, remoteHydrated.users);
+  diffHashEntries(
+    commands,
+    REDIS_STUDENTS_KEY,
+    Object.entries(remoteCache.students || {}),
+    prev.students,
+    remoteHydrated.students
+  );
+  diffHashEntries(
+    commands,
+    REDIS_SESSIONS_KEY,
+    Object.entries(remoteCache.sessions || {}),
+    prev.sessions,
+    remoteHydrated.sessions
+  );
 
   if (commands.length > 0) {
     await runUpstashPipeline(commands, fetchImpl);
@@ -398,7 +414,7 @@ function normalizeStudentFields(stu, user, interviewCriteria = []) {
   if (!stu.id && user) { stu.id = user.id; changed = true; }
   if (!stu.name && user) { stu.name = user.name; changed = true; }
   if (!stu.email && user) { stu.email = user.email; changed = true; }
-  if (!stu.cohortId) {
+  if (!stu.cohortId || (user && user.emailVerified === false && user.cohortId && stu.cohortId !== user.cohortId)) {
     stu.cohortId = (user && user.cohortId) || 'cohort_default';
     changed = true;
   }
@@ -507,12 +523,15 @@ function ensureStore(createDefaultFn) {
     dirty = true;
   }
   const criteria = (data.course && data.course.interviewCriteria) || [];
+  const shouldBackfillMissingStudents = !isRemoteStoreConfigured() || remoteHydrated.students;
   for (const user of data.users || []) {
     if (user.role === 'student') {
       const existing = data.students[user.id];
       if (!existing) {
-        data.students[user.id] = createBlankStudentRecord(user, criteria);
-        dirty = true;
+        if (shouldBackfillMissingStudents) {
+          data.students[user.id] = createBlankStudentRecord(user, criteria);
+          dirty = true;
+        }
       } else if (normalizeStudentFields(existing, user, criteria)) {
         dirty = true;
       }

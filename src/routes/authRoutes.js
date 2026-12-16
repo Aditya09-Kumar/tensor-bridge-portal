@@ -41,7 +41,7 @@ router.post('/login', async (req, res) => {
   const normalizedEmail = email.trim().toLowerCase();
 
   const store = readStore();
-  const user = (store.users || []).find((u) => u.email.toLowerCase() === normalizedEmail);
+  const user = (store.users || []).find((u) => (u.email || '').toLowerCase() === normalizedEmail);
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
@@ -57,7 +57,7 @@ router.post('/login', async (req, res) => {
   }
 
   const { token, expiresAt } = createSession(user.id);
-  setSessionCookie(res, token, expiresAt);
+  setSessionCookie(res, token, expiresAt, req);
 
   return res.json({
     user: {
@@ -119,7 +119,7 @@ router.post('/register', async (req, res) => {
   const resolvedCohortId = (targetCohort && targetCohort.id) || 'cohort_default';
 
   const existingUser = (existingStore.users || []).find(
-    (u) => u.email.toLowerCase() === normalizedEmail
+    (u) => (u.email || '').toLowerCase() === normalizedEmail
   );
   if (existingUser && existingUser.emailVerified !== false) {
     return res.status(409).json({ error: 'An account with this email already exists.' });
@@ -144,6 +144,7 @@ router.post('/register', async (req, res) => {
         target.emailVerification = verification;
       }
       if (store.students && store.students[existingUser.id]) {
+        store.students[existingUser.id].name = cleanName;
         store.students[existingUser.id].cohortId = resolvedCohortId;
       }
     });
@@ -196,7 +197,7 @@ router.post('/verify-otp', (req, res) => {
 
   const normalizedEmail = email.trim().toLowerCase();
   const store = readStore();
-  const user = (store.users || []).find((u) => u.email.toLowerCase() === normalizedEmail);
+  const user = (store.users || []).find((u) => (u.email || '').toLowerCase() === normalizedEmail);
   if (!user) {
     return res.status(404).json({ error: 'No pending account found for this email.' });
   }
@@ -236,7 +237,7 @@ router.post('/verify-otp', (req, res) => {
   });
 
   const { token, expiresAt } = createSession(user.id);
-  setSessionCookie(res, token, expiresAt);
+  setSessionCookie(res, token, expiresAt, req);
 
   sendRegistrationEmail({
     to: user.email,
@@ -270,7 +271,7 @@ router.post('/resend-otp', async (req, res) => {
 
   const normalizedEmail = email.trim().toLowerCase();
   const store = readStore();
-  const user = (store.users || []).find((u) => u.email.toLowerCase() === normalizedEmail);
+  const user = (store.users || []).find((u) => (u.email || '').toLowerCase() === normalizedEmail);
   if (!user || user.emailVerified !== false) {
     return res.status(404).json({ error: 'No unverified account found for this email.' });
   }
@@ -302,7 +303,7 @@ router.post('/logout', (req, res) => {
   if (sessionInfo) {
     destroySession(sessionInfo.token);
   }
-  clearSessionCookie(res);
+  clearSessionCookie(res, req);
   return res.json({ ok: true, message: 'Logged out successfully.' });
 });
 
