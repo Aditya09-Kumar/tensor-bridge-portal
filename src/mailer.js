@@ -186,31 +186,40 @@ function buildSelectionResultEmail({ to, name, result }) {
   let subject = 'Selection Status Update · Tensor School Bridge Course';
   let headline = 'Selection Status Update';
   let message = 'Your selection status on the Tensor School · C++ & Logical Thinking Bridge Course Portal has been updated.';
+  let followUp = 'Please sign in to the portal to view your updated status.';
 
   if (result === 'Pass recommended') {
-    subject = 'Congratulations! You Are Selected · Tensor School Bridge Course';
-    headline = 'Congratulations — You Are Selected!';
+    subject = 'Congratulations! You Have Been Selected · Tensor School Bridge Course';
+    headline = 'Selection Confirmation';
     message =
-      'Great news! Based on your performance in the Tensor School · C++ & Logical Thinking Bridge Course, you have been marked as Selected.';
+      'Congratulations! Following a thorough review of your progress and performance in the Tensor School · C++ & Logical Thinking Bridge Course, we are pleased to inform you that you have been selected to advance to the next stage.';
+    followUp =
+      'Please sign in to the portal to view your updated status and watch for further instructions from our team.';
   } else if (result === 'Further review') {
-    subject = 'Selection Status: Further Review · Tensor School Bridge Course';
-    headline = 'Selection Status: Further Review';
+    subject = 'Application Update: Under Further Review · Tensor School Bridge Course';
+    headline = 'Application Under Further Review';
     message =
-      'Your application on the Tensor School · C++ & Logical Thinking Bridge Course Portal is currently under Further Review. We will share next steps soon.';
+      'Thank you for your active participation in the Tensor School · C++ & Logical Thinking Bridge Course. Your profile is currently under further review by our evaluation team.';
+    followUp =
+      'We appreciate your patience and will notify you as soon as a final decision is available. You may also check your status anytime on the portal.';
   } else if (result === 'Not selected') {
-    subject = 'Selection Status Update · Tensor School Bridge Course';
-    headline = 'Selection Status Update';
+    subject = 'Thank You & Selection Update · Tensor School Bridge Course';
+    headline = 'Selection Decision Update';
     message =
-      'Thank you for participating in the Tensor School · C++ & Logical Thinking Bridge Course. At this time, your status has been updated to Not Selected.';
+      'Thank you for your time, effort, and participation in the Tensor School · C++ & Logical Thinking Bridge Course. We truly appreciate the dedication you demonstrated throughout the programme.';
+    followUp =
+      'After careful consideration of all evaluations, we regret to inform you that you have not been selected for this cohort. We encourage you to keep building your C++ and problem-solving skills, and you are welcome to continue practicing on the portal.';
   }
 
   const text = [
-    `Hello ${safeName},`,
+    `Dear ${safeName},`,
     '',
     message,
     '',
-    'Sign in to the portal to view your dashboard.',
+    followUp,
     '',
+    'Warm regards,',
+    'Tensor School · School of CS & AI',
     'Student Support: bandaleaditya04567@gmail.com | 7569939909'
   ].join('\n');
 
@@ -220,9 +229,10 @@ function buildSelectionResultEmail({ to, name, result }) {
         <h2 style="margin: 0; font-size: 18px;">Tensor School · ${escapeMailHtml(headline)}</h2>
       </div>
       <div style="border: 1px solid #E2E8F0; border-top: none; padding: 24px; border-radius: 0 0 10px 10px; background: #FFFFFF;">
-        <p style="margin-top: 0;">Hello <strong>${escapeMailHtml(safeName)}</strong>,</p>
+        <p style="margin-top: 0;">Dear <strong>${escapeMailHtml(safeName)}</strong>,</p>
         <p>${escapeMailHtml(message)}</p>
-        <p>Sign in to the portal to view your updated status.</p>
+        <p>${escapeMailHtml(followUp)}</p>
+        <p style="margin-bottom: 4px; font-weight: 600;">Warm regards,<br>Tensor School · School of CS &amp; AI</p>
         <p style="margin-bottom: 0; color: #475569; font-size: 13px;">Student Support: bandaleaditya04567@gmail.com · 7569939909</p>
       </div>
     </div>
