@@ -22,7 +22,8 @@ function buildStudentResponse(student, store, viewerRole) {
       ? student.interview
       : {
           status: student.interview ? student.interview.status : 'Not scheduled',
-          date: student.interview ? student.interview.date : ''
+          date: student.interview ? student.interview.date : '',
+          result: student.interview ? student.interview.result || '' : ''
         };
 
   return {

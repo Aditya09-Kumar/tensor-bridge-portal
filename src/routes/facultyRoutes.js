@@ -319,9 +319,8 @@ router.put('/lectures', (req, res) => {
     else if (lectureCompleted === false) set.delete(lvlNum);
     targetCohort.completedLectures = Array.from(set).sort((a, b) => a - b);
 
-    if (targetCohort.completedLectures.length > 0) {
-      targetCohort.currentDay = Math.max(...targetCohort.completedLectures);
-    }
+    targetCohort.currentDay =
+      targetCohort.completedLectures.length > 0 ? Math.max(...targetCohort.completedLectures) : 1;
 
     if (!targetCohort.levelOverrides) targetCohort.levelOverrides = {};
     if (override === 'auto') {

@@ -30,12 +30,42 @@
     return '<span class="status-badge status-neutral">&#128274; Locked</span>';
   }
 
+  function formatSelectionStatus(result) {
+    if (result === 'Pass recommended') {
+      return {
+        label: 'Selected',
+        cardClass: 'is-green',
+        badgeHtml: '<span class="status-badge status-ontrack">&#10003; Selected</span>'
+      };
+    }
+    if (result === 'Not selected') {
+      return {
+        label: 'Not Selected',
+        cardClass: 'is-warn',
+        badgeHtml: '<span class="status-badge status-behind">&#10007; Not Selected</span>'
+      };
+    }
+    if (result === 'Further review') {
+      return {
+        label: 'Further Review',
+        cardClass: 'is-warn',
+        badgeHtml: '<span class="status-badge status-support">Further Review</span>'
+      };
+    }
+    return {
+      label: 'Pending',
+      cardClass: 'is-warn',
+      badgeHtml: ''
+    };
+  }
+
   function renderStudentDashboard(data, coursePayload) {
     const { student, progress, cohort } = data;
     const { course } = coursePayload;
     const doneOutcomes = new Set(student.completedOutcomeIds || []);
     const earnedBadgeNames = new Set((progress.badges || []).map((b) => b.name));
     const comments = student.facultyComments || [];
+    const selectionInfo = formatSelectionStatus(student.interview && student.interview.result);
 
     const levelsList = Array.isArray(progress && progress.levels) ? progress.levels : [];
     const activeLevelObj =
@@ -52,7 +82,7 @@
             <span class="hero-eyebrow">${escapeHtml(cohort.name)} · Lecture Day ${cohort.currentDay} of 10</span>
             <h1 style="margin:0 0 6px; font-size:1.6rem;">Welcome, ${escapeHtml(student.name)}</h1>
             <p style="margin:0; color:#CBD5E1; font-size:0.9rem;">
-              ${escapeHtml(student.email)}
+              ${escapeHtml(student.email)}${selectionInfo.badgeHtml ? ` · ${selectionInfo.badgeHtml}` : ''}
             </p>
           </div>
 
@@ -93,10 +123,18 @@
             <p class="kpi-sub">${(cohort.completedLectures || []).length} of 10 class lectures delivered</p>
           </div>
 
-          <div class="kpi-card is-warn">
-            <p class="kpi-label">Final Interview Status</p>
-            <p class="kpi-value" style="font-size:1.15rem; margin-top:4px;">${escapeHtml(formatInterviewStatusText(student.interview))}</p>
-            <p class="kpi-sub">Personal interview status</p>
+          <div class="kpi-card ${selectionInfo.cardClass}">
+            <p class="kpi-label">Selection &amp; Interview Status</p>
+            <p class="kpi-value" style="font-size:1.15rem; margin-top:4px;">
+              ${selectionInfo.badgeHtml || escapeHtml(formatInterviewStatusText(student.interview))}
+            </p>
+            <p class="kpi-sub">
+              ${
+                selectionInfo.badgeHtml
+                  ? `Interview: ${escapeHtml(formatInterviewStatusText(student.interview))}`
+                  : 'Selection: Pending'
+              }
+            </p>
           </div>
         </section>
 

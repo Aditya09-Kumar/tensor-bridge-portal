@@ -1269,7 +1269,7 @@ test('Student dashboard hides Behind/Needs support pace badges while faculty ret
       await fetch(`${ctx.baseUrl}/api/students/stu04`, { headers: { Cookie: stu04Cookie } })
     ).json();
     assert.equal(stu04Json.progress.status, 'Behind');
-    assert.equal(stu04Json.student.interview.result, undefined);
+    assert.equal(stu04Json.student.interview.criteria, undefined);
 
     const stu04Html = viewSandbox.window.PortalStudentView.renderStudentDashboard(stu04Json, courseJson);
     assert.equal(stu04Html.includes('Behind'), false);
@@ -1320,11 +1320,23 @@ test('Student dashboard hides Behind/Needs support pace badges while faculty ret
     assert.equal(bulkSelJson.students.find((s) => s.id === 'stu03').interview.result, 'Further review');
     assert.equal(bulkSelJson.students.find((s) => s.id === 'stu04').interview.result, 'Further review');
 
-    // Student still cannot see selection result on their own record
+    // Student sees selection outcome on their dashboard while private faculty criteria remain hidden
     const stu04After = await (
       await fetch(`${ctx.baseUrl}/api/students/stu04`, { headers: { Cookie: stu04Cookie } })
     ).json();
-    assert.equal(stu04After.student.interview.result, undefined);
+    assert.equal(stu04After.student.interview.result, 'Further review');
+    assert.equal(stu04After.student.interview.criteria, undefined);
+
+    const stu01SelectedPayload = {
+      ...stu04After,
+      student: { ...stu04After.student, interview: { status: 'Not scheduled', date: '', result: 'Pass recommended' } }
+    };
+    const stu01SelectedHtml = viewSandbox.window.PortalStudentView.renderStudentDashboard(
+      stu01SelectedPayload,
+      courseJson
+    );
+    assert.equal(stu01SelectedHtml.includes('Selected'), true);
+    assert.equal(stu01SelectedHtml.includes('Behind'), false);
 
     const facHtml = viewSandbox.window.PortalFacultyView.renderFacultyDashboard(
       bulkSelJson,
@@ -1353,12 +1365,33 @@ test('Student dashboard hides Behind/Needs support pace badges while faculty ret
     assert.equal(detailHtml.includes('data-detail-selection="Pass recommended"'), true);
     assert.equal(detailHtml.includes('data-detail-selection="Not selected"'), true);
 
-    // Ensure interview form bindings in app.js match facultyView.js element IDs
+    // Ensure interview form bindings and lecture toggle attribute in app.js match facultyView.js
     assert.equal(appCode.includes("getElementById('int-status')"), true);
     assert.equal(appCode.includes("getElementById('int-date')"), true);
     assert.equal(appCode.includes("getElementById('int-result')"), true);
     assert.equal(appCode.includes('crit_rating_${c.key}'), true);
     assert.equal(appCode.includes('crit_note_${c.key}'), true);
+    assert.equal(appCode.includes("getAttribute('data-delivered')"), true);
+    assert.equal(appCode.includes('data-lecture-state'), false);
+
+    // Lecture status toggles cleanly between Delivered (true) and Mark Delivered (false)
+    const undeliverRes = await fetch(`${ctx.baseUrl}/api/faculty/lectures`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ level: 6, lectureCompleted: false })
+    });
+    assert.equal(undeliverRes.status, 200);
+    const undeliverJson = await undeliverRes.json();
+    assert.equal(undeliverJson.cohort.completedLectures.includes(6), false);
+
+    const redeliverRes = await fetch(`${ctx.baseUrl}/api/faculty/lectures`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ level: 6, lectureCompleted: true })
+    });
+    assert.equal(redeliverRes.status, 200);
+    const redeliverJson = await redeliverRes.json();
+    assert.equal(redeliverJson.cohort.completedLectures.includes(6), true);
   } finally {
     await stopTestServer(ctx);
   }

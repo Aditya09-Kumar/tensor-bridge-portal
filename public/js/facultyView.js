@@ -541,7 +541,7 @@
           <div class="flex-between">
             <div>
               <h2 id="detail-selection-heading" class="section-title">Student Selection (Selected / Not Selected)</h2>
-              <p class="muted" style="margin:0;">Choose whether this student is selected for final recruitment (visible only to faculty).</p>
+              <p class="muted" style="margin:0;">Choose whether this student is selected for final recruitment (private faculty ratings and notes remain hidden).</p>
             </div>
             ${selectionBadgeHtml(currentSelection)}
           </div>
@@ -794,7 +794,7 @@
             </div>
 
             <div class="flex-between">
-              <span class="muted">Students see only Scheduled/Completed status &amp; date, never ratings or selection outcome.</span>
+              <span class="muted">Students see their selection outcome and interview schedule, never private faculty ratings or notes.</span>
               <button type="submit" class="btn btn-primary">Save Interview Evaluation</button>
             </div>
           </form>

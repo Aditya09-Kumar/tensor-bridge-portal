@@ -495,12 +495,25 @@
       });
     }
 
+    const activeCohortIdForMutation = () => {
+      const sel = state.facultyFilter.cohortId;
+      if (sel && sel !== 'all') return sel;
+      const cohorts = (state.facultyPayload && state.facultyPayload.cohorts) || [];
+      return (cohorts[0] && cohorts[0].id) || 'cohort_default';
+    };
+
     const nextLectureBtn = document.getElementById('complete-next-lecture-btn');
     if (nextLectureBtn) {
       nextLectureBtn.addEventListener('click', async () => {
         const nextLvl = Number(nextLectureBtn.getAttribute('data-next-lecture'));
         try {
-          state.facultyPayload = await api.updateLectureUnlock(nextLvl, { lectureCompleted: true });
+          state.facultyPayload = await api.updateLectureUnlock(nextLvl, {
+            lectureCompleted: true,
+            cohortId: activeCohortIdForMutation()
+          });
+          if (state.facultyFilter.cohortId === 'all') {
+            state.facultyPayload = await api.getFacultyStudents('all');
+          }
           state.coursePayload = await api.getCourse();
           api.showToast(`Level ${nextLvl} lecture marked delivered.`);
           renderRoute(false);
@@ -509,13 +522,6 @@
         }
       });
     }
-
-    const activeCohortIdForMutation = () => {
-      const sel = state.facultyFilter.cohortId;
-      if (sel && sel !== 'all') return sel;
-      const cohorts = (state.facultyPayload && state.facultyPayload.cohorts) || [];
-      return (cohorts[0] && cohorts[0].id) || 'cohort_default';
-    };
 
     const cohortSelect = document.getElementById('faculty-cohort-select');
     if (cohortSelect) {
@@ -663,6 +669,9 @@
       unlockAllFacBtn.addEventListener('click', async () => {
         try {
           state.facultyPayload = await api.unlockAllLectures(activeCohortIdForMutation());
+          if (state.facultyFilter.cohortId === 'all') {
+            state.facultyPayload = await api.getFacultyStudents('all');
+          }
           state.coursePayload = await api.getCourse();
           api.showToast('All 10 levels unlocked for the cohort.');
           renderRoute(false);
@@ -675,14 +684,22 @@
     document.querySelectorAll('[data-toggle-lecture]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const lvl = Number(btn.getAttribute('data-toggle-lecture'));
-        const currentlyDelivered = btn.getAttribute('data-lecture-state') === 'true';
+        const currentlyDelivered = btn.getAttribute('data-delivered') === 'true';
+        const nextDelivered = !currentlyDelivered;
         try {
           state.facultyPayload = await api.updateLectureUnlock(lvl, {
-            lectureCompleted: !currentlyDelivered,
+            lectureCompleted: nextDelivered,
             cohortId: activeCohortIdForMutation()
           });
+          if (state.facultyFilter.cohortId === 'all') {
+            state.facultyPayload = await api.getFacultyStudents('all');
+          }
           state.coursePayload = await api.getCourse();
-          api.showToast(`Level ${lvl} lecture status updated.`);
+          api.showToast(
+            nextDelivered
+              ? `Level ${lvl} marked delivered.`
+              : `Level ${lvl} unmarked (pending delivery).`
+          );
           renderRoute(false);
         } catch (err) {
           api.showToast(err.message, true);
@@ -698,6 +715,9 @@
             override: sel.value,
             cohortId: activeCohortIdForMutation()
           });
+          if (state.facultyFilter.cohortId === 'all') {
+            state.facultyPayload = await api.getFacultyStudents('all');
+          }
           state.coursePayload = await api.getCourse();
           api.showToast(`Level ${lvl} unlock mode updated.`);
           renderRoute(false);
