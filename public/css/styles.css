@@ -1256,12 +1256,32 @@ tbody tr:hover {
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--color-heading);
-  opacity: 0.05;
+  opacity: 0.09;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   white-space: nowrap;
   z-index: 0;
+}
+
+.protected-arena.is-screen-shielded .problem-card {
+  filter: blur(14px);
+  opacity: 0.15;
+  pointer-events: none;
+  transition: filter 0.08s ease, opacity 0.08s ease;
+}
+
+.protected-arena.is-screen-shielded::before {
+  content: 'Challenge hidden — screenshots and switching away are restricted during practice.';
+  display: block;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #FCA5A5;
+  background: #FEF2F2;
+  color: #991B1B;
+  font-weight: 700;
+  text-align: center;
 }
 
 @media print {

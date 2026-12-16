@@ -1239,16 +1239,39 @@
 
   function initChallengeProtection() {
     let lastNoticeAt = 0;
-    function notifyProtected() {
+    let shieldTimer = null;
+
+    function notifyProtected(msg = 'Copying, screenshots, or inspecting challenge questions is disabled.') {
       const now = Date.now();
       if (now - lastNoticeAt > 1800) {
         lastNoticeAt = now;
-        api.showToast('Copying or inspecting challenge questions is disabled.', true);
+        api.showToast(msg, true);
       }
     }
 
     function isProtectedLevelView() {
       return Boolean(state.user && state.user.role === 'student' && /^#\/student\/level\/\d+$/.test(window.location.hash));
+    }
+
+    function setArenaShielded(shielded, durationMs = 0) {
+      if (shieldTimer) {
+        clearTimeout(shieldTimer);
+        shieldTimer = null;
+      }
+      const arena = document.querySelector('.protected-arena');
+      if (!arena) return;
+      if (shielded && isProtectedLevelView()) {
+        arena.classList.add('is-screen-shielded');
+        if (durationMs > 0) {
+          shieldTimer = setTimeout(() => {
+            if (!document.hidden && document.hasFocus()) {
+              arena.classList.remove('is-screen-shielded');
+            }
+          }, durationMs);
+        }
+      } else {
+        arena.classList.remove('is-screen-shielded');
+      }
     }
 
     function isEditableTarget(el) {
@@ -1277,11 +1300,49 @@
       }
     });
 
+    window.addEventListener('blur', () => {
+      if (isProtectedLevelView()) {
+        setArenaShielded(true);
+      }
+    });
+
+    window.addEventListener('focus', () => {
+      if (!document.hidden) {
+        setArenaShielded(false);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!isProtectedLevelView()) return;
+      setArenaShielded(Boolean(document.hidden));
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (!isProtectedLevelView()) return;
+      const key = String(e.key || '').toLowerCase();
+      if (key === 'printscreen') {
+        setArenaShielded(true, 3000);
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText('').catch(() => {});
+        }
+        notifyProtected('Screenshots are not permitted during challenges.');
+      }
+    });
+
     document.addEventListener('keydown', (e) => {
       if (!isProtectedLevelView()) return;
       const key = String(e.key || '').toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       const editable = isEditableTarget(e.target);
+
+      const isMacShot = e.metaKey && e.shiftKey && ['3', '4', '5'].includes(key);
+      const isWinSnip = (e.metaKey || e.ctrlKey) && e.shiftKey && key === 's';
+      if (key === 'printscreen' || isMacShot || isWinSnip) {
+        e.preventDefault();
+        setArenaShielded(true, 3000);
+        notifyProtected('Screenshots are not permitted during challenges.');
+        return;
+      }
 
       if (key === 'f12' || (mod && e.shiftKey && ['i', 'j', 'c'].includes(key))) {
         e.preventDefault();

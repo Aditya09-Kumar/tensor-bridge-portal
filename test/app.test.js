@@ -837,6 +837,18 @@ test('Security hardening: CSP/headers, CSRF origin check, auth rate limiting, an
     assert.equal(svSrc.includes('protected-arena'), true);
     assert.equal(svSrc.includes('arena-watermark'), true);
     assert.equal(svSrc.includes('data-copy-code'), false);
+
+    const appProtectionSrc = fs.readFileSync(
+      path.join(__dirname, '..', 'public', 'js', 'app.js'),
+      'utf8'
+    );
+    const cssProtectionSrc = fs.readFileSync(
+      path.join(__dirname, '..', 'public', 'css', 'styles.css'),
+      'utf8'
+    );
+    assert.equal(appProtectionSrc.includes('is-screen-shielded'), true);
+    assert.equal(appProtectionSrc.includes('printscreen'), true);
+    assert.equal(cssProtectionSrc.includes('is-screen-shielded'), true);
   } finally {
     await stopTestServer(ctx);
   }
