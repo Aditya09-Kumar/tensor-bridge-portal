@@ -9,6 +9,7 @@
     user: null,
     studentData: null,
     studentLevelPayload: null,
+    studentLevelCache: {},
     facultyPayload: null,
     facultyStudentDetail: null,
     facultyLevelProblems: {},
@@ -86,6 +87,7 @@
         state.user = null;
         state.studentData = null;
         state.studentLevelPayload = null;
+        state.studentLevelCache = {};
         state.facultyPayload = null;
         state.facultyStudentDetail = null;
         state.facultyLevelProblems = {};
@@ -938,7 +940,7 @@
           navigate('#/faculty');
           return;
         }
-        if (shouldFetch || !state.studentData) {
+        if (!state.studentData || !state.studentData.student || state.studentData.student.id !== state.user.id) {
           state.studentData = await api.getStudent(state.user.id);
         }
         main.innerHTML = stuView.renderStudentDashboard(state.studentData, state.coursePayload);
@@ -953,18 +955,27 @@
           return;
         }
         const lvlNum = Number(stuLevelMatch[1]);
-        if (
-          shouldFetch ||
-          !state.studentData ||
-          !state.studentLevelPayload ||
-          state.studentLevelPayload.level.level !== lvlNum
-        ) {
+        const needStudent =
+          !state.studentData || !state.studentData.student || state.studentData.student.id !== state.user.id;
+        const cachedLvl = state.studentLevelCache[lvlNum];
+        const needLevel = !cachedLvl || (cachedLvl.unlocked === false && shouldFetch);
+
+        if (needStudent && needLevel) {
           const [stuRes, lvlRes] = await Promise.all([
             api.getStudent(state.user.id),
             api.getStudentLevel(state.user.id, lvlNum)
           ]);
           state.studentData = stuRes;
+          state.studentLevelCache[lvlNum] = lvlRes;
           state.studentLevelPayload = lvlRes;
+        } else {
+          if (needStudent) {
+            state.studentData = await api.getStudent(state.user.id);
+          }
+          if (needLevel) {
+            state.studentLevelCache[lvlNum] = await api.getStudentLevel(state.user.id, lvlNum);
+          }
+          state.studentLevelPayload = state.studentLevelCache[lvlNum];
         }
         main.innerHTML = stuView.renderStudentLevel(state.studentLevelPayload, state.studentData);
         bindStudentEvents();

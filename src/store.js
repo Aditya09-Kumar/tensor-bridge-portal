@@ -4,6 +4,7 @@ const { PROBLEMS } = require('./problems');
 
 const LEGACY_STORE_KEY = process.env.UPSTASH_STORE_KEY || 'tensor_bridge_portal_store_v1';
 const REDIS_META_KEY = 'tb:meta';
+const REDIS_META_VER_KEY = 'tb:meta_ver';
 const REDIS_USERS_KEY = 'tb:users';
 const REDIS_STUDENTS_KEY = 'tb:students';
 const REDIS_SESSIONS_KEY = 'tb:sessions';
@@ -11,6 +12,9 @@ const REDIS_SESSIONS_KEY = 'tb:sessions';
 let remoteCache = null;
 let remoteDirty = false;
 let remoteSnapshot = null;
+let remotePartialMode = false;
+let cachedMetaVer = null;
+let cachedMetaObj = null;
 
 function isRemoteStoreConfigured() {
   return Boolean(
@@ -25,6 +29,9 @@ function resetRemoteCacheForTest() {
   remoteCache = null;
   remoteDirty = false;
   remoteSnapshot = null;
+  remotePartialMode = false;
+  cachedMetaVer = null;
+  cachedMetaObj = null;
 }
 
 function parseRedisHashResult(raw) {
@@ -89,42 +96,106 @@ async function runUpstashPipeline(commands, fetchImpl = fetch) {
   return res.json();
 }
 
-async function hydrateStoreFromRemote(fetchImpl = fetch) {
+async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
   if (!isRemoteStoreConfigured()) return null;
 
-  const results = await runUpstashPipeline(
-    [
-      ['GET', REDIS_META_KEY],
-      ['HGETALL', REDIS_USERS_KEY],
-      ['HGETALL', REDIS_STUDENTS_KEY],
-      ['HGETALL', REDIS_SESSIONS_KEY],
-      ['GET', LEGACY_STORE_KEY]
-    ],
-    fetchImpl
-  );
+  const scope = options.scope || 'full';
+  const studentId = options.studentId || '';
+  const sessionToken = options.sessionToken || '';
 
-  const metaRaw = results[0] && results[0].result;
-  const usersRaw = parseRedisHashResult(results[1] && results[1].result);
-  const studentsRaw = parseRedisHashResult(results[2] && results[2].result);
-  const sessionsRaw = parseRedisHashResult(results[3] && results[3].result);
-  const legacyRaw = results[4] && results[4].result;
+  // Check lightweight meta version first on warm containers
+  const cmds = [['GET', REDIS_META_VER_KEY]];
+  const needMetaFetch = !cachedMetaObj || cachedMetaVer === null;
+  if (needMetaFetch) {
+    cmds.push(['GET', REDIS_META_KEY], ['GET', LEGACY_STORE_KEY]);
+  }
 
-  if (typeof metaRaw === 'string' && metaRaw.length > 0) {
-    const meta = JSON.parse(metaRaw);
-    const users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
-    const students = {};
-    for (const [id, v] of Object.entries(studentsRaw)) {
-      students[id] = typeof v === 'string' ? JSON.parse(v) : v;
+  if (scope === 'student' && studentId) {
+    cmds.push(['HGETALL', REDIS_USERS_KEY]);
+    cmds.push(['HGET', REDIS_STUDENTS_KEY, studentId]);
+    cmds.push(sessionToken ? ['HGET', REDIS_SESSIONS_KEY, sessionToken] : ['HGETALL', REDIS_SESSIONS_KEY]);
+  } else if (scope === 'full') {
+    cmds.push(['HGETALL', REDIS_USERS_KEY]);
+    cmds.push(['HGETALL', REDIS_STUDENTS_KEY]);
+    cmds.push(['HGETALL', REDIS_SESSIONS_KEY]);
+  }
+
+  const results = await runUpstashPipeline(cmds, fetchImpl);
+  let idx = 0;
+  const remoteMetaVer = results[idx++]?.result ?? null;
+
+  let metaRaw = null;
+  let legacyRaw = null;
+  if (needMetaFetch) {
+    metaRaw = results[idx++]?.result ?? null;
+    legacyRaw = results[idx++]?.result ?? null;
+  }
+
+  let metaObj = null;
+  if (!needMetaFetch && remoteMetaVer !== null && String(remoteMetaVer) === String(cachedMetaVer)) {
+    metaObj = cachedMetaObj;
+  } else if (!needMetaFetch) {
+    // Meta version changed on another container — fetch fresh tb:meta once
+    const metaRes = await runUpstashPipeline([['GET', REDIS_META_KEY]], fetchImpl);
+    const freshRaw = metaRes[0] && metaRes[0].result;
+    if (typeof freshRaw === 'string' && freshRaw.length > 0) {
+      metaObj = JSON.parse(freshRaw);
+      cachedMetaObj = metaObj;
+      cachedMetaVer = remoteMetaVer !== null ? String(remoteMetaVer) : '0';
     }
-    const sessions = {};
-    for (const [tok, v] of Object.entries(sessionsRaw)) {
-      sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
+  } else if (typeof metaRaw === 'string' && metaRaw.length > 0) {
+    metaObj = JSON.parse(metaRaw);
+    cachedMetaObj = metaObj;
+    cachedMetaVer = remoteMetaVer !== null ? String(remoteMetaVer) : '0';
+  }
+
+  if (metaObj) {
+    let users = [];
+    let students = {};
+    let sessions = {};
+
+    if (scope === 'student' && studentId) {
+      const usersRaw = parseRedisHashResult(results[idx++]?.result);
+      users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
+
+      const singleStuRaw = results[idx++]?.result;
+      if (typeof singleStuRaw === 'string' && singleStuRaw.length > 0) {
+        students[studentId] = JSON.parse(singleStuRaw);
+      }
+
+      const sessResult = results[idx++]?.result;
+      if (sessionToken) {
+        if (typeof sessResult === 'string' && sessResult.length > 0) {
+          sessions[sessionToken] = JSON.parse(sessResult);
+        }
+      } else {
+        const sessionsRaw = parseRedisHashResult(sessResult);
+        for (const [tok, v] of Object.entries(sessionsRaw)) {
+          sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
+        }
+      }
+      remotePartialMode = true;
+    } else if (scope === 'course') {
+      remotePartialMode = true;
+    } else {
+      const usersRaw = parseRedisHashResult(results[idx++]?.result);
+      const studentsRaw = parseRedisHashResult(results[idx++]?.result);
+      const sessionsRaw = parseRedisHashResult(results[idx++]?.result);
+      users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
+      for (const [id, v] of Object.entries(studentsRaw)) {
+        students[id] = typeof v === 'string' ? JSON.parse(v) : v;
+      }
+      for (const [tok, v] of Object.entries(sessionsRaw)) {
+        sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
+      }
+      remotePartialMode = false;
     }
+
     remoteCache = {
-      cohort: meta.cohort,
-      cohorts: meta.cohorts,
-      course: meta.course,
-      problems: meta.problems,
+      cohort: metaObj.cohort,
+      cohorts: metaObj.cohorts,
+      course: metaObj.course,
+      problems: metaObj.problems,
       users,
       students,
       sessions
@@ -137,6 +208,7 @@ async function hydrateStoreFromRemote(fetchImpl = fetch) {
   // Seamless one-time migration from legacy single-key JSON store if present
   if (typeof legacyRaw === 'string' && legacyRaw.length > 0) {
     remoteCache = JSON.parse(legacyRaw);
+    remotePartialMode = false;
     remoteSnapshot = {
       meta: null,
       users: new Map(),
@@ -148,6 +220,7 @@ async function hydrateStoreFromRemote(fetchImpl = fetch) {
   }
 
   remoteCache = null;
+  remotePartialMode = false;
   remoteSnapshot = {
     meta: null,
     users: new Map(),
@@ -171,21 +244,26 @@ async function flushStoreToRemote(fetchImpl = fetch) {
   const nextMeta = serializeMeta(remoteCache);
   if (nextMeta !== prev.meta) {
     commands.push(['SET', REDIS_META_KEY, nextMeta]);
+    commands.push(['INCR', REDIS_META_VER_KEY]);
+    cachedMetaObj = JSON.parse(nextMeta);
+    cachedMetaVer = String((Number(cachedMetaVer) || 0) + 1);
   }
 
-  // Diff users hash
-  const nextUsersMap = new Map();
-  for (const u of remoteCache.users || []) {
-    if (!u || !u.id) continue;
-    const serialized = JSON.stringify(u);
-    nextUsersMap.set(u.id, serialized);
-    if (prev.users.get(u.id) !== serialized) {
-      commands.push(['HSET', REDIS_USERS_KEY, u.id, serialized]);
+  if (!remotePartialMode) {
+    // Diff users hash
+    const nextUsersMap = new Map();
+    for (const u of remoteCache.users || []) {
+      if (!u || !u.id) continue;
+      const serialized = JSON.stringify(u);
+      nextUsersMap.set(u.id, serialized);
+      if (prev.users.get(u.id) !== serialized) {
+        commands.push(['HSET', REDIS_USERS_KEY, u.id, serialized]);
+      }
     }
-  }
-  for (const oldId of prev.users.keys()) {
-    if (!nextUsersMap.has(oldId)) {
-      commands.push(['HDEL', REDIS_USERS_KEY, oldId]);
+    for (const oldId of prev.users.keys()) {
+      if (!nextUsersMap.has(oldId)) {
+        commands.push(['HDEL', REDIS_USERS_KEY, oldId]);
+      }
     }
   }
 
@@ -198,9 +276,11 @@ async function flushStoreToRemote(fetchImpl = fetch) {
       commands.push(['HSET', REDIS_STUDENTS_KEY, id, serialized]);
     }
   }
-  for (const oldId of prev.students.keys()) {
-    if (!nextStudentsMap.has(oldId)) {
-      commands.push(['HDEL', REDIS_STUDENTS_KEY, oldId]);
+  if (!remotePartialMode) {
+    for (const oldId of prev.students.keys()) {
+      if (!nextStudentsMap.has(oldId)) {
+        commands.push(['HDEL', REDIS_STUDENTS_KEY, oldId]);
+      }
     }
   }
 
@@ -213,9 +293,11 @@ async function flushStoreToRemote(fetchImpl = fetch) {
       commands.push(['HSET', REDIS_SESSIONS_KEY, tok, serialized]);
     }
   }
-  for (const oldTok of prev.sessions.keys()) {
-    if (!nextSessionsMap.has(oldTok)) {
-      commands.push(['HDEL', REDIS_SESSIONS_KEY, oldTok]);
+  if (!remotePartialMode) {
+    for (const oldTok of prev.sessions.keys()) {
+      if (!nextSessionsMap.has(oldTok)) {
+        commands.push(['HDEL', REDIS_SESSIONS_KEY, oldTok]);
+      }
     }
   }
 

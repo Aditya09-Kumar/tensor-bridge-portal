@@ -247,6 +247,7 @@ module.exports = {
   isAuthorizedFaculty,
   hashPassword,
   verifyPassword,
+  parseCookies,
   createSession,
   getSessionUser,
   destroySession,

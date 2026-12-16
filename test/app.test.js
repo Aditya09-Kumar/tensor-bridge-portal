@@ -1017,6 +1017,15 @@ test('Netlify adapter: Upstash Redis per-entity atomic pipeline hydrate/flush wo
       const [op, key, field, val] = cmd;
       if (op === 'GET') return { result: kv.get(key) ?? null };
       if (op === 'SET') { kv.set(key, field); return { result: 'OK' }; }
+      if (op === 'INCR') {
+        const next = (Number(kv.get(key)) || 0) + 1;
+        kv.set(key, String(next));
+        return { result: next };
+      }
+      if (op === 'HGET') {
+        const h = hashes.get(key);
+        return { result: h ? (h.get(field) ?? null) : null };
+      }
       if (op === 'HGETALL') {
         const h = hashes.get(key);
         if (!h) return { result: [] };
@@ -1080,6 +1089,13 @@ test('Netlify adapter: Upstash Redis per-entity atomic pipeline hydrate/flush wo
     assert.equal(rehydrated.cohort.name, 'Test');
     assert.equal(rehydrated.students.stuA.problemProgress.l1_p1.status, 'correct');
     assert.equal(rehydrated.students.stuB.name, 'B');
+
+    // Warm student-scoped hydration skips tb:meta and fetches only stuA
+    recordedPipelines.length = 0;
+    const stuScoped = await storeMod.hydrateStoreFromRemote(mockFetch, { scope: 'student', studentId: 'stuA' });
+    assert.equal(stuScoped.students.stuA.problemProgress.l1_p1.status, 'correct');
+    assert.equal(stuScoped.students.stuB, undefined);
+    assert.equal(recordedPipelines[0].some((c) => c[0] === 'GET' && c[1] === 'tb:meta'), false);
   } finally {
     storeMod.resetRemoteCacheForTest();
     if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
