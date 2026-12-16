@@ -1396,3 +1396,108 @@ test('Student dashboard hides Behind/Needs support pace badges while faculty ret
     await stopTestServer(ctx);
   }
 });
+
+test('Faculty actions send student reminder emails on level unlock, interview schedule, and selection', async () => {
+  const { setMailTransport } = require('../src/mailer');
+  const sentEmails = [];
+  setMailTransport({
+    sendMail: async (payload) => {
+      sentEmails.push(payload);
+      return { messageId: `notify-${sentEmails.length}` };
+    }
+  });
+
+  const ctx = await startTestServer();
+  try {
+    // Register & verify a real student
+    const regRes = await fetch(`${ctx.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Mitra Student',
+        email: 'mitra.notify@gmail.com',
+        password: 'StrongPassword123'
+      })
+    });
+    assert.equal(regRes.status, 201);
+    const otpCode = String(sentEmails[0].text).match(/\b(\d{6})\b/)[1];
+    const verRes = await fetch(`${ctx.baseUrl}/api/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'mitra.notify@gmail.com', code: otpCode })
+    });
+    assert.equal(verRes.status, 200);
+    const verJson = await verRes.json();
+    const stuId = verJson.user.id;
+
+    const facLogin = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bandaleaditya04567@gmail.com', password: 'Faculty@123' })
+    });
+    assert.equal(facLogin.status, 200);
+    const facCookie = extractCookie(facLogin);
+
+    // 1. Unlock Level 7 -> sends reminder email ONLY to real verified student (skips @tensorschool.org)
+    sentEmails.length = 0;
+    const lecRes = await fetch(`${ctx.baseUrl}/api/faculty/lectures`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ level: 7, lectureCompleted: true })
+    });
+    assert.equal(lecRes.status, 200);
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0].to, 'mitra.notify@gmail.com');
+    assert.equal(sentEmails[0].subject.includes('Level 7 Unlocked'), true);
+
+    // 2. Schedule interview -> sends interview scheduled email
+    sentEmails.length = 0;
+    const intRes = await fetch(`${ctx.baseUrl}/api/faculty/students/${stuId}/interview`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({
+        status: 'Scheduled',
+        date: '2026-12-20',
+        result: '',
+        criteria: {
+          cppFundamentals: { rating: 'Developing', note: '' },
+          logicalThinking: { rating: 'Developing', note: '' },
+          conceptUnderstanding: { rating: 'Developing', note: '' },
+          programExplanation: { rating: 'Developing', note: '' },
+          learningAttitude: { rating: 'Developing', note: '' }
+        }
+      })
+    });
+    assert.equal(intRes.status, 200);
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0].to, 'mitra.notify@gmail.com');
+    assert.equal(sentEmails[0].subject.includes('Personal Interview Scheduled'), true);
+    assert.equal(sentEmails[0].text.includes('2026-12-20'), true);
+
+    // 3. Mark Selected -> sends selection notification email
+    sentEmails.length = 0;
+    const selRes = await fetch(`${ctx.baseUrl}/api/faculty/students/${stuId}/selection`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ result: 'Pass recommended' })
+    });
+    assert.equal(selRes.status, 200);
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0].to, 'mitra.notify@gmail.com');
+    assert.equal(sentEmails[0].subject.includes('Selected'), true);
+
+    // 4. Unlock all levels -> sends 1 summary email
+    sentEmails.length = 0;
+    const allRes = await fetch(`${ctx.baseUrl}/api/faculty/lectures/unlock-all`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({})
+    });
+    assert.equal(allRes.status, 200);
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0].subject.includes('All 10 C++ Quest Levels Unlocked'), true);
+  } finally {
+    setMailTransport(null);
+    await stopTestServer(ctx);
+  }
+});

@@ -1,6 +1,12 @@
 const express = require('express');
 const { readStore, mutateStore, getOrCreateStudentRecord, getProblemsFromStore, getCohortsFromStore, getStudentCohort } = require('../store');
-const { sendRegistrationEmail } = require('../mailer');
+const {
+  isMailerConfigured,
+  sendRegistrationEmail,
+  sendLevelUnlockedEmail,
+  sendInterviewScheduledEmail,
+  sendSelectionResultEmail
+} = require('../mailer');
 const { requireAuth, requireRole, hashPassword, isPrimaryTeacher, isValidRealEmail, hasValidMxRecord } = require('../auth');
 const { calculateStudentProgress, formatTimestamp } = require('../progress');
 const { INTERVIEW_CRITERIA } = require('../seed');
@@ -298,7 +304,41 @@ router.put('/attendance', (req, res) => {
   return res.json(buildCohortRows(data));
 });
 
-router.put('/lectures', (req, res) => {
+function isNotifiableStudent(user) {
+  return Boolean(
+    user &&
+      user.role === 'student' &&
+      user.emailVerified !== false &&
+      typeof user.email === 'string' &&
+      user.email.trim() &&
+      !user.email.trim().toLowerCase().endsWith('@tensorschool.org')
+  );
+}
+
+async function notifyCohortLevelUnlock(store, targetCohort, { level = 1, levelTitle = '', allUnlocked = false } = {}) {
+  if (!isMailerConfigured() || !targetCohort) return;
+  const recipients = (store.users || []).filter(
+    (u) => isNotifiableStudent(u) && getStudentCohort(store, u).id === targetCohort.id
+  );
+  if (recipients.length === 0) return;
+
+  await Promise.allSettled(
+    recipients.map((u) =>
+      sendLevelUnlockedEmail({
+        to: u.email,
+        name: u.name,
+        level,
+        levelTitle,
+        allUnlocked,
+        cohortName: targetCohort.name || ''
+      }).catch((err) => {
+        console.error('Level unlock email failed:', err && err.message ? err.message : err);
+      })
+    )
+  );
+}
+
+router.put('/lectures', async (req, res) => {
   const { level, lectureCompleted, override, cohortId } = req.body || {};
   const lvlNum = Number(level);
   if (!Number.isInteger(lvlNum) || lvlNum < 1 || lvlNum > 10) {
@@ -311,9 +351,16 @@ router.put('/lectures', (req, res) => {
     return res.status(400).json({ error: 'Override must be auto, open, or locked.' });
   }
 
+  let shouldNotifyUnlock = false;
+  let resolvedCohort = null;
+  let levelTitle = '';
+
   const { data } = mutateStore((store) => {
     const targetCohort = findCohortInStore(store, cohortId);
     if (!targetCohort.completedLectures) targetCohort.completedLectures = [];
+    const wasDelivered = targetCohort.completedLectures.includes(lvlNum);
+    const prevOverride = (targetCohort.levelOverrides && targetCohort.levelOverrides[String(lvlNum)]) || 'auto';
+
     const set = new Set(targetCohort.completedLectures);
     if (lectureCompleted === true) set.add(lvlNum);
     else if (lectureCompleted === false) set.delete(lvlNum);
@@ -329,15 +376,38 @@ router.put('/lectures', (req, res) => {
       targetCohort.levelOverrides[String(lvlNum)] = override;
     }
     syncLegacyCohortMirror(store);
+
+    const newlyDelivered = lectureCompleted === true && !wasDelivered;
+    const newlyOpened = override === 'open' && prevOverride !== 'open';
+    shouldNotifyUnlock = newlyDelivered || newlyOpened;
+    resolvedCohort = targetCohort;
+    const lvlMeta = (store.course && Array.isArray(store.course.levels) ? store.course.levels : []).find(
+      (l) => l.level === lvlNum
+    );
+    levelTitle = (lvlMeta && lvlMeta.title) || '';
   });
+
+  if (shouldNotifyUnlock) {
+    await notifyCohortLevelUnlock(data, resolvedCohort, { level: lvlNum, levelTitle });
+  }
 
   return res.json(buildCohortRows(data, cohortId));
 });
 
-router.put('/lectures/unlock-all', (req, res) => {
+router.put('/lectures/unlock-all', async (req, res) => {
   const { cohortId } = req.body || {};
+  let shouldNotifyAll = false;
+  let resolvedCohort = null;
+
   const { data } = mutateStore((store) => {
     const targetCohort = findCohortInStore(store, cohortId);
+    const prevDeliveredCount = Array.isArray(targetCohort.completedLectures)
+      ? targetCohort.completedLectures.length
+      : 0;
+    const prevOverrides = targetCohort.levelOverrides || {};
+    const alreadyAllOpen =
+      prevDeliveredCount >= 10 && [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((l) => prevOverrides[String(l)] === 'open');
+
     targetCohort.completedLectures = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     targetCohort.currentDay = 10;
     targetCohort.levelOverrides = {};
@@ -345,7 +415,15 @@ router.put('/lectures/unlock-all', (req, res) => {
       targetCohort.levelOverrides[String(lvl)] = 'open';
     }
     syncLegacyCohortMirror(store);
+
+    shouldNotifyAll = !alreadyAllOpen;
+    resolvedCohort = targetCohort;
   });
+
+  if (shouldNotifyAll) {
+    await notifyCohortLevelUnlock(data, resolvedCohort, { allUnlocked: true });
+  }
+
   return res.json(buildCohortRows(data, cohortId));
 });
 
@@ -382,7 +460,7 @@ router.post('/students/:id/comments', (req, res) => {
   });
 });
 
-router.put('/students/:id/interview', (req, res) => {
+router.put('/students/:id/interview', async (req, res) => {
   const { status, date, result, criteria } = req.body || {};
   if (!VALID_INTERVIEW_STATUSES.includes(status)) {
     return res.status(400).json({ error: 'Interview status must be Not scheduled, Scheduled, or Completed.' });
@@ -425,6 +503,11 @@ router.put('/students/:id/interview', (req, res) => {
     return res.status(404).json({ error: 'Student record not found.' });
   }
 
+  const prevInterview = preStore.students[req.params.id].interview || {};
+  const prevStatus = prevInterview.status || 'Not scheduled';
+  const prevDate = prevInterview.date || '';
+  const prevResult = prevInterview.result || '';
+
   const updatedInterview = {
     status,
     date: dateStr,
@@ -432,9 +515,33 @@ router.put('/students/:id/interview', (req, res) => {
     criteria: sanitizedCriteria
   };
 
-  mutateStore((store) => {
+  const { data } = mutateStore((store) => {
     store.students[req.params.id].interview = updatedInterview;
   });
+
+  if (isMailerConfigured()) {
+    const user = (data.users || []).find((u) => u.id === req.params.id);
+    if (isNotifiableStudent(user)) {
+      const mailTasks = [];
+      if (status === 'Scheduled' && (prevStatus !== 'Scheduled' || prevDate !== dateStr)) {
+        mailTasks.push(
+          sendInterviewScheduledEmail({ to: user.email, name: user.name, status, date: dateStr }).catch((err) => {
+            console.error('Interview scheduled email failed:', err && err.message ? err.message : err);
+          })
+        );
+      }
+      if (resultStr && resultStr !== prevResult) {
+        mailTasks.push(
+          sendSelectionResultEmail({ to: user.email, name: user.name, result: resultStr }).catch((err) => {
+            console.error('Selection result email failed:', err && err.message ? err.message : err);
+          })
+        );
+      }
+      if (mailTasks.length > 0) {
+        await Promise.allSettled(mailTasks);
+      }
+    }
+  }
 
   return res.json({ interview: updatedInterview });
 });
@@ -447,15 +554,35 @@ function normalizeSelectionResult(rawResult) {
 
 function applySelectionToStudent(store, studentId, selectionResult) {
   const stu = getOrCreateStudentRecord(store, studentId, false);
-  if (!stu) return false;
+  if (!stu) return { ok: false, changed: false };
   if (!stu.interview || typeof stu.interview !== 'object') {
     stu.interview = { status: 'Not scheduled', date: '', result: '', criteria: {} };
   }
+  const prevResult = stu.interview.result || '';
   stu.interview.result = selectionResult;
-  return true;
+  return { ok: true, changed: prevResult !== selectionResult };
 }
 
-router.put('/students/selection', (req, res) => {
+async function notifySelectionUpdates(store, studentIds, selectionResult) {
+  if (!isMailerConfigured() || !selectionResult || !Array.isArray(studentIds) || studentIds.length === 0) return;
+  const idSet = new Set(studentIds);
+  const recipients = (store.users || []).filter((u) => idSet.has(u.id) && isNotifiableStudent(u));
+  if (recipients.length === 0) return;
+
+  await Promise.allSettled(
+    recipients.map((u) =>
+      sendSelectionResultEmail({
+        to: u.email,
+        name: u.name,
+        result: selectionResult
+      }).catch((err) => {
+        console.error('Selection email failed:', err && err.message ? err.message : err);
+      })
+    )
+  );
+}
+
+router.put('/students/selection', async (req, res) => {
   const { studentIds, result, cohortId } = req.body || {};
   const normalizedResult = normalizeSelectionResult(result);
   if (normalizedResult === null) {
@@ -481,11 +608,15 @@ router.put('/students/selection', (req, res) => {
     }
   }
 
+  const changedIds = [];
   const { data } = mutateStore((store) => {
     for (const id of uniqueIds) {
-      applySelectionToStudent(store, id, normalizedResult);
+      const outcome = applySelectionToStudent(store, id, normalizedResult);
+      if (outcome.changed) changedIds.push(id);
     }
   });
+
+  await notifySelectionUpdates(data, changedIds, normalizedResult);
 
   return res.json({
     updatedCount: uniqueIds.length,
@@ -494,7 +625,7 @@ router.put('/students/selection', (req, res) => {
   });
 });
 
-router.put('/students/:id/selection', (req, res) => {
+router.put('/students/:id/selection', async (req, res) => {
   const { result, cohortId } = req.body || {};
   const normalizedResult = normalizeSelectionResult(result);
   if (normalizedResult === null) {
@@ -509,9 +640,15 @@ router.put('/students/:id/selection', (req, res) => {
     return res.status(404).json({ error: 'Student record not found.' });
   }
 
+  let changed = false;
   const { data } = mutateStore((store) => {
-    applySelectionToStudent(store, req.params.id, normalizedResult);
+    const outcome = applySelectionToStudent(store, req.params.id, normalizedResult);
+    changed = outcome.changed;
   });
+
+  if (changed) {
+    await notifySelectionUpdates(data, [req.params.id], normalizedResult);
+  }
 
   return res.json({
     studentId: req.params.id,
