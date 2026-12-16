@@ -175,6 +175,16 @@
         method: 'PUT',
         body: JSON.stringify(payload)
       }),
+    updateStudentSelection: (id, result, cohortId = '') =>
+      request(`/api/faculty/students/${encodeURIComponent(id)}/selection`, {
+        method: 'PUT',
+        body: JSON.stringify({ result, cohortId })
+      }),
+    bulkUpdateStudentSelection: (studentIds, result, cohortId = '') =>
+      request('/api/faculty/students/selection', {
+        method: 'PUT',
+        body: JSON.stringify({ studentIds, result, cohortId })
+      }),
     updateCohortDay: (currentDay) =>
       request('/api/faculty/cohort', {
         method: 'PUT',

@@ -1,5 +1,5 @@
 (function () {
-  const { escapeHtml, statusBadgeHtml, difficultyBadgeHtml } = window.PortalApi;
+  const { escapeHtml, difficultyBadgeHtml } = window.PortalApi;
   const { renderProblemsPerLevelChart } = window.PortalCharts;
 
   const TYPE_LABELS = {
@@ -52,7 +52,7 @@
             <span class="hero-eyebrow">${escapeHtml(cohort.name)} · Lecture Day ${cohort.currentDay} of 10</span>
             <h1 style="margin:0 0 6px; font-size:1.6rem;">Welcome, ${escapeHtml(student.name)}</h1>
             <p style="margin:0; color:#CBD5E1; font-size:0.9rem;">
-              ${escapeHtml(student.email)} · ${statusBadgeHtml(progress.status)}
+              ${escapeHtml(student.email)}
             </p>
           </div>
 

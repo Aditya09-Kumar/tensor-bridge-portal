@@ -383,7 +383,7 @@ a:hover {
 
 .faculty-toolbar {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr 0.8fr;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 0.8fr;
   gap: 14px;
 }
 

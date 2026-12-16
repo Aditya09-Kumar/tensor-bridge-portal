@@ -176,6 +176,7 @@ router.get('/students', (req, res) => {
 
   const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
   const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+  const selectionFilter = typeof req.query.selection === 'string' ? req.query.selection.trim() : '';
 
   let filtered = payload.students;
   if (search) {
@@ -185,6 +186,11 @@ router.get('/students', (req, res) => {
   }
   if (statusFilter && ['On track', 'Needs support', 'Behind'].includes(statusFilter)) {
     filtered = filtered.filter((s) => s.status === statusFilter);
+  }
+  if (selectionFilter === 'pending') {
+    filtered = filtered.filter((s) => !s.interview || !s.interview.result);
+  } else if (selectionFilter && VALID_INTERVIEW_RESULTS.includes(selectionFilter)) {
+    filtered = filtered.filter((s) => ((s.interview && s.interview.result) || '') === selectionFilter);
   }
 
   return res.json({
@@ -432,6 +438,87 @@ router.put('/students/:id/interview', (req, res) => {
   });
 
   return res.json({ interview: updatedInterview });
+});
+
+function normalizeSelectionResult(rawResult) {
+  const trimmed = typeof rawResult === 'string' ? rawResult.trim() : '';
+  if (trimmed === 'Selected') return 'Pass recommended';
+  return VALID_INTERVIEW_RESULTS.includes(trimmed) ? trimmed : null;
+}
+
+function applySelectionToStudent(store, studentId, selectionResult) {
+  const stu = getOrCreateStudentRecord(store, studentId, false);
+  if (!stu) return false;
+  if (!stu.interview || typeof stu.interview !== 'object') {
+    stu.interview = { status: 'Not scheduled', date: '', result: '', criteria: {} };
+  }
+  stu.interview.result = selectionResult;
+  return true;
+}
+
+router.put('/students/selection', (req, res) => {
+  const { studentIds, result, cohortId } = req.body || {};
+  const normalizedResult = normalizeSelectionResult(result);
+  if (normalizedResult === null) {
+    return res.status(400).json({ error: 'Invalid selection outcome.' });
+  }
+  if (!Array.isArray(studentIds) || studentIds.length === 0) {
+    return res.status(400).json({ error: 'Select at least one student.' });
+  }
+  const uniqueIds = Array.from(
+    new Set(studentIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    return res.status(400).json({ error: 'Select at least one valid student.' });
+  }
+
+  const preStore = readStore();
+  for (const id of uniqueIds) {
+    const hasStudent =
+      Boolean(preStore.students && preStore.students[id]) ||
+      Boolean((preStore.users || []).some((u) => u.id === id && u.role === 'student'));
+    if (!hasStudent) {
+      return res.status(404).json({ error: `Student "${id}" not found.` });
+    }
+  }
+
+  const { data } = mutateStore((store) => {
+    for (const id of uniqueIds) {
+      applySelectionToStudent(store, id, normalizedResult);
+    }
+  });
+
+  return res.json({
+    updatedCount: uniqueIds.length,
+    result: normalizedResult,
+    ...buildCohortRows(data, cohortId)
+  });
+});
+
+router.put('/students/:id/selection', (req, res) => {
+  const { result, cohortId } = req.body || {};
+  const normalizedResult = normalizeSelectionResult(result);
+  if (normalizedResult === null) {
+    return res.status(400).json({ error: 'Invalid selection outcome.' });
+  }
+
+  const preStore = readStore();
+  const hasStudent =
+    Boolean(preStore.students && preStore.students[req.params.id]) ||
+    Boolean((preStore.users || []).some((u) => u.id === req.params.id && u.role === 'student'));
+  if (!hasStudent) {
+    return res.status(404).json({ error: 'Student record not found.' });
+  }
+
+  const { data } = mutateStore((store) => {
+    applySelectionToStudent(store, req.params.id, normalizedResult);
+  });
+
+  return res.json({
+    studentId: req.params.id,
+    result: normalizedResult,
+    ...buildCohortRows(data, cohortId)
+  });
 });
 
 router.put('/cohort', (req, res) => {

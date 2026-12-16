@@ -13,14 +13,20 @@
       if (sortKey === 'tasksDoneThisWeek') return (a.tasksDoneThisWeek - b.tasksDoneThisWeek) * dir;
       if (sortKey === 'lastActivity') return a.lastActivity.localeCompare(b.lastActivity) * dir;
       if (sortKey === 'status') return ((statusOrder[a.status] || 0) - (statusOrder[b.status] || 0)) * dir;
+      if (sortKey === 'selection') {
+        const aSel = (a.interview && a.interview.result) || 'Pending';
+        const bSel = (b.interview && b.interview.result) || 'Pending';
+        return aSel.localeCompare(bSel) * dir;
+      }
       return 0;
     });
   }
 
-  function renderFacultyDashboard(facultyPayload, coursePayload, filterState, currentUser, teachersList) {
+  function renderFacultyDashboard(facultyPayload, coursePayload, filterState, currentUser, teachersList, selectedStudentIds = []) {
     const { cohort, summary, students, cohorts = [], selectedCohortId = 'all' } = facultyPayload;
     const { course } = coursePayload;
-    const { search, statusFilter, sortKey, sortDir } = filterState;
+    const { search, statusFilter, selectionFilter, sortKey, sortDir } = filterState || {};
+    const checkedSet = new Set(Array.isArray(selectedStudentIds) ? selectedStudentIds : []);
     const isPrimary = Boolean(
       currentUser &&
         (currentUser.isPrimaryTeacher ||
@@ -43,9 +49,17 @@
       const matchesSearch =
         !query || s.name.toLowerCase().includes(query) || s.email.toLowerCase().includes(query);
       const matchesStatus = !statusFilter || s.status === statusFilter;
-      return matchesSearch && matchesStatus;
+      const currentSel = (s.interview && s.interview.result) || '';
+      const matchesSelection =
+        !selectionFilter ||
+        (selectionFilter === 'pending' ? !currentSel : currentSel === selectionFilter);
+      return matchesSearch && matchesStatus && matchesSelection;
     });
     visible = sortStudents(visible, sortKey || 'name', sortDir || 'asc');
+    const selectedOutcomeCount = students.filter(
+      (s) => s.interview && s.interview.result === 'Pass recommended'
+    ).length;
+    const visibleCheckedCount = visible.filter((s) => checkedSet.has(s.id)).length;
 
     return `
       <div class="stack-lg">
@@ -230,7 +244,10 @@
 
         <section class="card stack-md" aria-labelledby="class-table-heading">
           <div class="flex-between">
-            <h2 id="class-table-heading" class="section-title">Class Roster (${visible.length} shown)</h2>
+            <div class="flex-wrap" style="align-items:center;">
+              <h2 id="class-table-heading" class="section-title">Class Roster (${visible.length} shown)</h2>
+              <span class="status-badge status-ontrack">${selectedOutcomeCount} Selected</span>
+            </div>
             ${
               students.some((s) => String(s.email || '').toLowerCase().endsWith('@tensorschool.org'))
                 ? `<button type="button" id="remove-demo-students-btn" class="btn btn-danger btn-sm">Remove All Fake/Demo Students</button>`
@@ -253,6 +270,16 @@
               </select>
             </div>
             <div class="form-group">
+              <label for="faculty-selection-filter">Filter by Selection</label>
+              <select id="faculty-selection-filter">
+                <option value="" ${!selectionFilter ? 'selected' : ''}>All Selections</option>
+                <option value="Pass recommended" ${selectionFilter === 'Pass recommended' ? 'selected' : ''}>Selected (Pass)</option>
+                <option value="Further review" ${selectionFilter === 'Further review' ? 'selected' : ''}>Further review</option>
+                <option value="Not selected" ${selectionFilter === 'Not selected' ? 'selected' : ''}>Not selected</option>
+                <option value="pending" ${selectionFilter === 'pending' ? 'selected' : ''}>Pending</option>
+              </select>
+            </div>
+            <div class="form-group">
               <label for="faculty-sort-key">Sort By</label>
               <select id="faculty-sort-key">
                 <option value="name" ${sortKey === 'name' ? 'selected' : ''}>Name</option>
@@ -262,6 +289,7 @@
                 <option value="tasksDoneThisWeek" ${sortKey === 'tasksDoneThisWeek' ? 'selected' : ''}>This Week Problems</option>
                 <option value="lastActivity" ${sortKey === 'lastActivity' ? 'selected' : ''}>Last Activity</option>
                 <option value="status" ${sortKey === 'status' ? 'selected' : ''}>Status</option>
+                <option value="selection" ${sortKey === 'selection' ? 'selected' : ''}>Selection</option>
               </select>
             </div>
             <div class="form-group">
@@ -274,19 +302,47 @@
           </div>
 
           ${
+            visible.length > 0
+              ? `<div class="flex-between" style="padding:10px 12px; border:1px solid var(--color-border-light); border-radius:var(--radius-sm); background:var(--color-surface-alt);">
+                   <span style="font-size:0.88rem; font-weight:600;">
+                     Student Selection: <span id="selected-students-count">${checkedSet.size}</span> checked
+                   </span>
+                   <div class="flex-wrap" style="align-items:center;">
+                     <label for="bulk-selection-result" class="skip-link">Bulk selection action</label>
+                     <select id="bulk-selection-result" class="btn-sm" style="width:auto; min-width:170px; padding:5px 10px;">
+                       <option value="Pass recommended">Mark Selected (Pass)</option>
+                       <option value="Further review">Mark Further review</option>
+                       <option value="Not selected">Mark Not selected</option>
+                       <option value="">Reset to Pending</option>
+                     </select>
+                     <button type="button" id="bulk-selection-apply" class="btn btn-primary btn-sm" ${checkedSet.size === 0 ? 'disabled' : ''}>Apply to Selected</button>
+                     ${
+                       checkedSet.size > 0
+                         ? '<button type="button" id="bulk-selection-clear" class="btn btn-secondary btn-sm">Clear</button>'
+                         : ''
+                     }
+                   </div>
+                 </div>`
+              : ''
+          }
+
+          ${
             students.length === 0
               ? `<div class="callout">
                    <p style="margin:0;"><strong>No students registered yet.</strong> Students can create their own account from the <strong>Create Student Account</strong> page.</p>
                  </div>`
               : visible.length === 0
               ? `<div class="callout">
-                   <p style="margin:0 0 8px;"><strong>No students match your current search or status filter.</strong></p>
+                   <p style="margin:0 0 8px;"><strong>No students match your current search or filter.</strong></p>
                    <button type="button" id="clear-faculty-filters" class="btn btn-secondary btn-sm">Clear Filters</button>
                  </div>`
               : `<div class="table-wrap">
                    <table>
                      <thead>
                        <tr>
+                         <th style="width:36px;">
+                           <input type="checkbox" id="select-all-students" aria-label="Select all visible students" ${visible.length > 0 && visibleCheckedCount === visible.length ? 'checked' : ''}>
+                         </th>
                          <th>Name</th>
                          <th>Email</th>
                          <th>Cohort</th>
@@ -296,6 +352,7 @@
                          <th>Outcomes &amp; Badges</th>
                          <th>Streak</th>
                          <th>Interview</th>
+                         <th>Selection</th>
                          <th>Last Activity</th>
                          <th>Status</th>
                          <th>Action</th>
@@ -304,8 +361,13 @@
                      <tbody>
                        ${visible
                          .map(
-                           (s) => `
+                           (s) => {
+                             const stuSelection = (s.interview && s.interview.result) || '';
+                             return `
                          <tr>
+                           <td>
+                             <input type="checkbox" data-select-student="${escapeHtml(s.id)}" aria-label="Select ${escapeHtml(s.name)}" ${checkedSet.has(s.id) ? 'checked' : ''}>
+                           </td>
                            <td><strong>${escapeHtml(s.name)}</strong></td>
                            <td>${escapeHtml(s.email)}</td>
                            <td>
@@ -329,6 +391,14 @@
                            <td>${s.outcomesCompleted || 0}/${s.totalOutcomes || 6} · ${s.badgesCount || 0} badges</td>
                            <td>${s.streak || 0}d</td>
                            <td>${escapeHtml((s.interview && s.interview.status) || 'Not scheduled')}</td>
+                           <td>
+                             <select class="btn-sm" style="width:auto; min-width:145px; padding:4px 8px;" data-student-selection="${escapeHtml(s.id)}" aria-label="Selection for ${escapeHtml(s.name)}">
+                               <option value="" ${!stuSelection ? 'selected' : ''}>Pending</option>
+                               <option value="Pass recommended" ${stuSelection === 'Pass recommended' ? 'selected' : ''}>Selected (Pass)</option>
+                               <option value="Further review" ${stuSelection === 'Further review' ? 'selected' : ''}>Further review</option>
+                               <option value="Not selected" ${stuSelection === 'Not selected' ? 'selected' : ''}>Not selected</option>
+                             </select>
+                           </td>
                            <td style="white-space:nowrap;">${escapeHtml(s.lastActivity)}</td>
                            <td>${statusBadgeHtml(s.status)}</td>
                            <td>
@@ -338,7 +408,8 @@
                              </div>
                            </td>
                          </tr>
-                       `
+                       `;
+                           }
                          )
                          .join('')}
                      </tbody>
@@ -620,7 +691,7 @@
                 <label for="int-result">Final Result (Faculty Only)</label>
                 <select id="int-result" name="result">
                   <option value="" ${!interview.result ? 'selected' : ''}>Pending</option>
-                  <option value="Pass recommended" ${interview.result === 'Pass recommended' ? 'selected' : ''}>Pass recommended</option>
+                  <option value="Pass recommended" ${interview.result === 'Pass recommended' ? 'selected' : ''}>Selected (Pass recommended)</option>
                   <option value="Further review" ${interview.result === 'Further review' ? 'selected' : ''}>Further review</option>
                   <option value="Not selected" ${interview.result === 'Not selected' ? 'selected' : ''}>Not selected</option>
                 </select>

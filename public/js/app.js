@@ -20,10 +20,12 @@
     pendingLevelRedirect: null,
     pendingVerifyEmail: '',
     loginError: '',
+    selectedStudentIds: [],
     facultyFilter: {
       cohortId: 'all',
       search: '',
       statusFilter: '',
+      selectionFilter: '',
       sortKey: 'name',
       sortDir: 'asc'
     }
@@ -95,6 +97,7 @@
         state.curriculumPayload = null;
         state.editingProblemId = null;
         state.pendingLevelRedirect = null;
+        state.selectedStudentIds = [];
         navigate('#/');
       });
     }
@@ -458,6 +461,14 @@
       });
     }
 
+    const selectionFilterSelect = document.getElementById('faculty-selection-filter');
+    if (selectionFilterSelect) {
+      selectionFilterSelect.addEventListener('change', () => {
+        state.facultyFilter.selectionFilter = selectionFilterSelect.value;
+        renderRoute(false);
+      });
+    }
+
     const sortKeySelect = document.getElementById('faculty-sort-key');
     if (sortKeySelect) {
       sortKeySelect.addEventListener('change', () => {
@@ -479,6 +490,7 @@
       clearBtn.addEventListener('click', () => {
         state.facultyFilter.search = '';
         state.facultyFilter.statusFilter = '';
+        state.facultyFilter.selectionFilter = '';
         renderRoute(false);
       });
     }
@@ -509,6 +521,7 @@
     if (cohortSelect) {
       cohortSelect.addEventListener('change', async () => {
         state.facultyFilter.cohortId = cohortSelect.value;
+        state.selectedStudentIds = [];
         try {
           state.facultyPayload = await api.getFacultyStudents(state.facultyFilter.cohortId);
           renderRoute(false);
@@ -567,6 +580,83 @@
         }
       });
     });
+
+    document.querySelectorAll('[data-student-selection]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const stuId = sel.getAttribute('data-student-selection');
+        const result = sel.value;
+        try {
+          state.facultyPayload = await api.updateStudentSelection(stuId, result, state.facultyFilter.cohortId);
+          if (state.facultyStudentDetail && state.facultyStudentDetail.student.id === stuId) {
+            state.facultyStudentDetail = null;
+          }
+          api.showToast('Student selection updated.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    });
+
+    const selectAllCb = document.getElementById('select-all-students');
+    if (selectAllCb) {
+      selectAllCb.addEventListener('change', () => {
+        const visibleIds = Array.from(document.querySelectorAll('[data-select-student]')).map((cb) =>
+          cb.getAttribute('data-select-student')
+        );
+        if (selectAllCb.checked) {
+          state.selectedStudentIds = Array.from(new Set([...state.selectedStudentIds, ...visibleIds]));
+        } else {
+          const removeSet = new Set(visibleIds);
+          state.selectedStudentIds = state.selectedStudentIds.filter((id) => !removeSet.has(id));
+        }
+        renderRoute(false);
+      });
+    }
+
+    document.querySelectorAll('[data-select-student]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const stuId = cb.getAttribute('data-select-student');
+        if (cb.checked) {
+          if (!state.selectedStudentIds.includes(stuId)) {
+            state.selectedStudentIds = [...state.selectedStudentIds, stuId];
+          }
+        } else {
+          state.selectedStudentIds = state.selectedStudentIds.filter((id) => id !== stuId);
+        }
+        renderRoute(false);
+      });
+    });
+
+    const bulkApplyBtn = document.getElementById('bulk-selection-apply');
+    if (bulkApplyBtn) {
+      bulkApplyBtn.addEventListener('click', async () => {
+        const bulkSelect = document.getElementById('bulk-selection-result');
+        const result = bulkSelect ? bulkSelect.value : '';
+        if (state.selectedStudentIds.length === 0) return;
+        try {
+          state.facultyPayload = await api.bulkUpdateStudentSelection(
+            state.selectedStudentIds,
+            result,
+            state.facultyFilter.cohortId
+          );
+          state.selectedStudentIds = [];
+          state.facultyStudentDetail = null;
+          api.showToast('Selected students updated.');
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    }
+
+    const bulkClearBtn = document.getElementById('bulk-selection-clear');
+    if (bulkClearBtn) {
+      bulkClearBtn.addEventListener('click', () => {
+        state.selectedStudentIds = [];
+        renderRoute(false);
+      });
+    }
 
     const unlockAllFacBtn = document.getElementById('unlock-all-lectures-btn');
     if (unlockAllFacBtn) {
@@ -690,6 +780,7 @@
         }
         try {
           state.facultyPayload = await api.removeStudent(stuId);
+          state.selectedStudentIds = state.selectedStudentIds.filter((id) => id !== stuId);
           api.showToast(`Removed ${stuName}.`);
           renderRoute(false);
         } catch (err) {
@@ -752,14 +843,14 @@
       interviewForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const studentId = interviewForm.getAttribute('data-student-id');
-        const status = document.getElementById('interview-status').value;
-        const date = document.getElementById('interview-date').value;
-        const result = document.getElementById('interview-result').value;
+        const status = document.getElementById('int-status').value;
+        const date = document.getElementById('int-date').value;
+        const result = document.getElementById('int-result').value;
         const criteria = {};
 
         for (const c of state.coursePayload.course.interviewCriteria) {
-          const ratingEl = document.getElementById(`crit-rating-${c.key}`);
-          const noteEl = document.getElementById(`crit-note-${c.key}`);
+          const ratingEl = document.getElementById(`crit_rating_${c.key}`);
+          const noteEl = document.getElementById(`crit_note_${c.key}`);
           criteria[c.key] = {
             rating: ratingEl ? ratingEl.value : 'Developing',
             note: noteEl ? noteEl.value : ''
@@ -773,6 +864,7 @@
             result,
             criteria
           });
+          state.facultyPayload = null;
           api.showToast('Interview evaluation saved.');
           renderRoute(false);
         } catch (err) {
@@ -1014,7 +1106,8 @@
           state.coursePayload,
           state.facultyFilter,
           state.user,
-          state.teachersList
+          state.teachersList,
+          state.selectedStudentIds
         );
         bindFacultyDashboardEvents();
         return;

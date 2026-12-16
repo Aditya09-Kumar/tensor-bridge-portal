@@ -1234,3 +1234,119 @@ test('hasValidMxRecord accepts MX-only student domains without A records and rej
     else delete process.env.SKIP_MX_CHECK;
   }
 });
+
+test('Student dashboard hides Behind/Needs support pace badges while faculty retains status and student selection access', async () => {
+  const studentViewCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'studentView.js'), 'utf8');
+  const facultyViewCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'facultyView.js'), 'utf8');
+  const appCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+
+  const viewSandbox = {
+    window: {
+      PortalApi: {
+        escapeHtml: (s) => String(s ?? ''),
+        statusBadgeHtml: (s) => `<span>${String(s ?? '')}</span>`,
+        difficultyBadgeHtml: (d) => `<span>${String(d ?? '')}</span>`
+      },
+      PortalCharts: { renderProblemsPerLevelChart: () => '<svg></svg>' }
+    }
+  };
+  vm.runInNewContext(studentViewCode, viewSandbox);
+  vm.runInNewContext(facultyViewCode, viewSandbox);
+
+  const ctx = await startTestServer();
+  try {
+    const courseJson = await (await fetch(`${ctx.baseUrl}/api/course`)).json();
+
+    // Student stu04 has 'Behind' progress status in seed data, but student dashboard must hide pace badges
+    const stu04Login = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'student04@tensorschool.org', password: 'Student@123' })
+    });
+    assert.equal(stu04Login.status, 200);
+    const stu04Cookie = extractCookie(stu04Login);
+    const stu04Json = await (
+      await fetch(`${ctx.baseUrl}/api/students/stu04`, { headers: { Cookie: stu04Cookie } })
+    ).json();
+    assert.equal(stu04Json.progress.status, 'Behind');
+    assert.equal(stu04Json.student.interview.result, undefined);
+
+    const stu04Html = viewSandbox.window.PortalStudentView.renderStudentDashboard(stu04Json, courseJson);
+    assert.equal(stu04Html.includes('Behind'), false);
+    assert.equal(stu04Html.includes('Needs support'), false);
+    assert.equal(stu04Html.includes('On track'), false);
+
+    // Student cannot call faculty selection endpoints (403)
+    const stuSelBlocked = await fetch(`${ctx.baseUrl}/api/faculty/students/stu01/selection`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: stu04Cookie },
+      body: JSON.stringify({ result: 'Pass recommended' })
+    });
+    assert.equal(stuSelBlocked.status, 403);
+
+    const stuBulkBlocked = await fetch(`${ctx.baseUrl}/api/faculty/students/selection`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: stu04Cookie },
+      body: JSON.stringify({ studentIds: ['stu01'], result: 'Pass recommended' })
+    });
+    assert.equal(stuBulkBlocked.status, 403);
+
+    // Faculty retains Behind / Needs support visibility AND student selection controls
+    const facLogin = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bandaleaditya04567@gmail.com', password: 'Faculty@123' })
+    });
+    assert.equal(facLogin.status, 200);
+    const facCookie = extractCookie(facLogin);
+
+    const singleSelRes = await fetch(`${ctx.baseUrl}/api/faculty/students/stu01/selection`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ result: 'Pass recommended' })
+    });
+    assert.equal(singleSelRes.status, 200);
+    const singleSelJson = await singleSelRes.json();
+    assert.equal(singleSelJson.students.find((s) => s.id === 'stu01').interview.result, 'Pass recommended');
+
+    const bulkSelRes = await fetch(`${ctx.baseUrl}/api/faculty/students/selection`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: facCookie },
+      body: JSON.stringify({ studentIds: ['stu03', 'stu04'], result: 'Further review' })
+    });
+    assert.equal(bulkSelRes.status, 200);
+    const bulkSelJson = await bulkSelRes.json();
+    assert.equal(bulkSelJson.updatedCount, 2);
+    assert.equal(bulkSelJson.students.find((s) => s.id === 'stu03').interview.result, 'Further review');
+    assert.equal(bulkSelJson.students.find((s) => s.id === 'stu04').interview.result, 'Further review');
+
+    // Student still cannot see selection result on their own record
+    const stu04After = await (
+      await fetch(`${ctx.baseUrl}/api/students/stu04`, { headers: { Cookie: stu04Cookie } })
+    ).json();
+    assert.equal(stu04After.student.interview.result, undefined);
+
+    const facHtml = viewSandbox.window.PortalFacultyView.renderFacultyDashboard(
+      bulkSelJson,
+      courseJson,
+      {},
+      { id: 'fac01', name: 'Bandale Aditya', email: 'bandaleaditya04567@gmail.com', role: 'faculty', isPrimaryTeacher: true },
+      [],
+      ['stu01']
+    );
+    assert.equal(facHtml.includes('Behind'), true);
+    assert.equal(facHtml.includes('Needs support'), true);
+    assert.equal(facHtml.includes('data-student-selection="stu01"'), true);
+    assert.equal(facHtml.includes('id="bulk-selection-apply"'), true);
+    assert.equal(facHtml.includes('id="faculty-selection-filter"'), true);
+
+    // Ensure interview form bindings in app.js match facultyView.js element IDs
+    assert.equal(appCode.includes("getElementById('int-status')"), true);
+    assert.equal(appCode.includes("getElementById('int-date')"), true);
+    assert.equal(appCode.includes("getElementById('int-result')"), true);
+    assert.equal(appCode.includes('crit_rating_${c.key}'), true);
+    assert.equal(appCode.includes('crit_note_${c.key}'), true);
+  } finally {
+    await stopTestServer(ctx);
+  }
+});
