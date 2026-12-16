@@ -39,12 +39,6 @@ router.post('/login', async (req, res) => {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const hasMx = await hasValidMxRecord(normalizedEmail);
-  if (!hasMx) {
-    return res.status(400).json({
-      error: 'This email domain does not have a valid mail server. Please use a real email address.'
-    });
-  }
 
   const store = readStore();
   const user = (store.users || []).find((u) => u.email.toLowerCase() === normalizedEmail);

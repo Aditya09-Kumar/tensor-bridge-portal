@@ -131,6 +131,8 @@
         e.preventDefault();
         const email = document.getElementById('login-email').value;
         const password = document.getElementById('login-password').value;
+        const btn = loginForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
         try {
           const res = await api.login(email, password);
           state.user = res.user;
@@ -166,6 +168,8 @@
         const password = document.getElementById('register-password').value;
         const cohortEl = document.getElementById('register-cohort');
         const cohortId = cohortEl ? cohortEl.value : undefined;
+        const btn = registerForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Sending code…'; }
         try {
           const res = await api.register(name, email, password, cohortId);
           if (res.requiresVerification) {
@@ -194,6 +198,8 @@
         e.preventDefault();
         const email = document.getElementById('otp-email').value;
         const code = document.getElementById('otp-code').value;
+        const btn = verifyForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Verifying…'; }
         try {
           const res = await api.verifyOtp(email, code);
           state.user = res.user;

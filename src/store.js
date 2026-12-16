@@ -114,6 +114,9 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
     cmds.push(['HGETALL', REDIS_USERS_KEY]);
     cmds.push(['HGET', REDIS_STUDENTS_KEY, studentId]);
     cmds.push(sessionToken ? ['HGET', REDIS_SESSIONS_KEY, sessionToken] : ['HGETALL', REDIS_SESSIONS_KEY]);
+  } else if (scope === 'auth') {
+    cmds.push(['HGETALL', REDIS_USERS_KEY]);
+    cmds.push(sessionToken ? ['HGET', REDIS_SESSIONS_KEY, sessionToken] : ['HGETALL', REDIS_SESSIONS_KEY]);
   } else if (scope === 'full') {
     cmds.push(['HGETALL', REDIS_USERS_KEY]);
     cmds.push(['HGETALL', REDIS_STUDENTS_KEY]);
@@ -163,6 +166,21 @@ async function hydrateStoreFromRemote(fetchImpl = fetch, options = {}) {
         students[studentId] = JSON.parse(singleStuRaw);
       }
 
+      const sessResult = results[idx++]?.result;
+      if (sessionToken) {
+        if (typeof sessResult === 'string' && sessResult.length > 0) {
+          sessions[sessionToken] = JSON.parse(sessResult);
+        }
+      } else {
+        const sessionsRaw = parseRedisHashResult(sessResult);
+        for (const [tok, v] of Object.entries(sessionsRaw)) {
+          sessions[tok] = typeof v === 'string' ? JSON.parse(v) : v;
+        }
+      }
+      remotePartialMode = true;
+    } else if (scope === 'auth') {
+      const usersRaw = parseRedisHashResult(results[idx++]?.result);
+      users = Object.values(usersRaw).map((v) => (typeof v === 'string' ? JSON.parse(v) : v));
       const sessResult = results[idx++]?.result;
       if (sessionToken) {
         if (typeof sessResult === 'string' && sessResult.length > 0) {

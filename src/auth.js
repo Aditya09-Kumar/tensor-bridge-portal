@@ -47,30 +47,29 @@ async function hasValidMxRecord(email) {
   if (process.env.SKIP_MX_CHECK === 'true') return true;
   if (!isValidRealEmail(email)) return false;
   const domain = email.trim().toLowerCase().split('@')[1];
-  const withTimeout = (promise, ms = 2500) =>
+  const withTimeout = (promise, ms = 1500) =>
     Promise.race([
       promise,
       new Promise((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), ms))
     ]);
 
-  try {
-    const resolved = await withTimeout(dns.lookup(domain), 5000);
-    if (!resolved || !resolved.address) return false;
-  } catch (_lookupErr) {
+  const resolver = new dns.Resolver({ timeout: 700, tries: 1 });
+  const [lookupRes, mxRes] = await Promise.allSettled([
+    withTimeout(dns.lookup(domain), 1500),
+    resolver.resolveMx(domain)
+  ]);
+
+  if (lookupRes.status !== 'fulfilled' || !lookupRes.value || !lookupRes.value.address) {
     return false;
   }
-
-  try {
-    const resolver = new dns.Resolver({ timeout: 1000, tries: 1 });
-    const records = await resolver.resolveMx(domain);
-    return Array.isArray(records) && records.some((r) => r && r.exchange);
-  } catch (err) {
-    // Reject only when DNS explicitly says the domain has no mail records; allow on UDP/c-ares timeout since OTP still verifies inbox ownership
-    if (err && (err.code === 'ENOTFOUND' || err.code === 'ENODATA')) {
-      return false;
-    }
-    return true;
+  if (mxRes.status === 'fulfilled') {
+    return Array.isArray(mxRes.value) && mxRes.value.some((r) => r && r.exchange);
   }
+  const err = mxRes.reason;
+  if (err && (err.code === 'ENOTFOUND' || err.code === 'ENODATA')) {
+    return false;
+  }
+  return true;
 }
 
 function isPrimaryTeacher(user) {

@@ -23,6 +23,9 @@ function getHydrationOptions(event) {
   if (/\/api\/course\/?$/.test(pathOnly) || /\/\.netlify\/functions\/api\/course\/?$/.test(pathOnly)) {
     return { scope: 'course' };
   }
+  if (/\/(?:api|\.netlify\/functions\/api)\/auth\//.test(pathOnly)) {
+    return { scope: 'auth', sessionToken };
+  }
   const stuMatch = pathOnly.match(/\/(?:api|\.netlify\/functions\/api)\/students\/([^/]+)/);
   if (stuMatch && stuMatch[1]) {
     return {
