@@ -500,6 +500,19 @@
     `;
   }
 
+  function selectionBadgeHtml(result) {
+    if (result === 'Pass recommended') {
+      return '<span class="status-badge status-ontrack">&#10003; Selected</span>';
+    }
+    if (result === 'Not selected') {
+      return '<span class="status-badge status-behind">&#10007; Not Selected</span>';
+    }
+    if (result === 'Further review') {
+      return '<span class="status-badge status-support">Further Review</span>';
+    }
+    return '<span class="status-badge status-neutral">Selection: Pending</span>';
+  }
+
   function renderFacultyStudentDetail(detailPayload, coursePayload, levelDetailsMap) {
     const { student, progress } = detailPayload;
     const { course } = coursePayload;
@@ -507,6 +520,7 @@
     const explanations = student.programExplanations || {};
     const comments = student.facultyComments || [];
     const interview = student.interview || { status: 'Not scheduled', date: '', result: '', criteria: {} };
+    const currentSelection = interview.result || '';
 
     return `
       <div class="stack-lg">
@@ -518,9 +532,50 @@
           </div>
           <div class="flex-wrap">
             ${statusBadgeHtml(progress.status)}
+            ${selectionBadgeHtml(currentSelection)}
             <span class="status-badge status-cyan">${progress.progressPct}% Progress · ${progress.xp} XP · ${progress.stars}&#9733;</span>
           </div>
         </div>
+
+        <section class="card stack-md" aria-labelledby="detail-selection-heading">
+          <div class="flex-between">
+            <div>
+              <h2 id="detail-selection-heading" class="section-title">Student Selection (Selected / Not Selected)</h2>
+              <p class="muted" style="margin:0;">Choose whether this student is selected for final recruitment (visible only to faculty).</p>
+            </div>
+            ${selectionBadgeHtml(currentSelection)}
+          </div>
+          <div class="flex-wrap">
+            <button type="button"
+              class="btn ${currentSelection === 'Pass recommended' ? 'btn-primary' : 'btn-secondary'}"
+              data-detail-selection="Pass recommended"
+              data-student-id="${escapeHtml(student.id)}">
+              &#10003; Selected
+            </button>
+            <button type="button"
+              class="btn ${currentSelection === 'Not selected' ? 'btn-danger' : 'btn-secondary'}"
+              data-detail-selection="Not selected"
+              data-student-id="${escapeHtml(student.id)}">
+              &#10007; Not Selected
+            </button>
+            <button type="button"
+              class="btn ${currentSelection === 'Further review' ? 'btn-navy' : 'btn-secondary'}"
+              data-detail-selection="Further review"
+              data-student-id="${escapeHtml(student.id)}">
+              Further Review
+            </button>
+            ${
+              currentSelection
+                ? `<button type="button"
+                     class="btn btn-secondary"
+                     data-detail-selection=""
+                     data-student-id="${escapeHtml(student.id)}">
+                     Reset to Pending
+                   </button>`
+                : ''
+            }
+          </div>
+        </section>
 
         <div class="grid-2">
           <section class="card stack-md" aria-labelledby="detail-chart-heading">

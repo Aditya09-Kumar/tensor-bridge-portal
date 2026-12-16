@@ -1340,6 +1340,19 @@ test('Student dashboard hides Behind/Needs support pace badges while faculty ret
     assert.equal(facHtml.includes('id="bulk-selection-apply"'), true);
     assert.equal(facHtml.includes('id="faculty-selection-filter"'), true);
 
+    // Faculty student detail page includes dedicated Selected / Not Selected section
+    const stu01FacDetail = await (
+      await fetch(`${ctx.baseUrl}/api/students/stu01`, { headers: { Cookie: facCookie } })
+    ).json();
+    const detailHtml = viewSandbox.window.PortalFacultyView.renderFacultyStudentDetail(
+      stu01FacDetail,
+      courseJson,
+      {}
+    );
+    assert.equal(detailHtml.includes('Student Selection (Selected / Not Selected)'), true);
+    assert.equal(detailHtml.includes('data-detail-selection="Pass recommended"'), true);
+    assert.equal(detailHtml.includes('data-detail-selection="Not selected"'), true);
+
     // Ensure interview form bindings in app.js match facultyView.js element IDs
     assert.equal(appCode.includes("getElementById('int-status')"), true);
     assert.equal(appCode.includes("getElementById('int-date')"), true);

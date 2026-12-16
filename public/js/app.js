@@ -791,6 +791,40 @@
   }
 
   function bindFacultyDetailEvents() {
+    document.querySelectorAll('[data-detail-selection]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const studentId = btn.getAttribute('data-student-id');
+        const result = btn.getAttribute('data-detail-selection') || '';
+        try {
+          await api.updateStudentSelection(studentId, result, state.facultyFilter.cohortId);
+          if (state.facultyStudentDetail && state.facultyStudentDetail.student) {
+            if (!state.facultyStudentDetail.student.interview) {
+              state.facultyStudentDetail.student.interview = {
+                status: 'Not scheduled',
+                date: '',
+                result: '',
+                criteria: {}
+              };
+            }
+            state.facultyStudentDetail.student.interview.result = result;
+          }
+          state.facultyPayload = null;
+          const label =
+            result === 'Pass recommended'
+              ? 'Selected'
+              : result === 'Not selected'
+              ? 'Not Selected'
+              : result === 'Further review'
+              ? 'Further Review'
+              : 'Pending';
+          api.showToast(`Student marked as ${label}.`);
+          renderRoute(false);
+        } catch (err) {
+          api.showToast(err.message, true);
+        }
+      });
+    });
+
     document.querySelectorAll('[data-faculty-problem]').forEach((cb) => {
       cb.addEventListener('change', async () => {
         const problemId = cb.getAttribute('data-faculty-problem');
@@ -829,7 +863,10 @@
         const studentId = commentForm.getAttribute('data-student-id');
         const textEl = document.getElementById('new-faculty-comment');
         try {
-          state.facultyStudentDetail = await api.addComment(studentId, textEl.value);
+          const res = await api.addComment(studentId, textEl.value);
+          if (state.facultyStudentDetail && state.facultyStudentDetail.student) {
+            state.facultyStudentDetail.student.facultyComments = res.facultyComments || [];
+          }
           api.showToast('Feedback posted.');
           renderRoute(false);
         } catch (err) {
@@ -858,12 +895,15 @@
         }
 
         try {
-          state.facultyStudentDetail = await api.saveInterview(studentId, {
+          const res = await api.saveInterview(studentId, {
             status,
             date,
             result,
             criteria
           });
+          if (state.facultyStudentDetail && state.facultyStudentDetail.student) {
+            state.facultyStudentDetail.student.interview = res.interview;
+          }
           state.facultyPayload = null;
           api.showToast('Interview evaluation saved.');
           renderRoute(false);
